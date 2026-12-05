@@ -133,6 +133,11 @@ def prepare_app(dest_dir, *, source_app=None, entitlements_plist=None) -> StepRe
     if cp.returncode != 0:
         return StepResult(False, f"克隆微信副本失败：{cp.stderr.strip()}", {"cmd": cp_cmd})
 
+    # 克隆会连带原装 app 的隔离属性（com.apple.quarantine 等），Gatekeeper 据此把副本判为
+    # 「已损坏」。剥掉副本自己的扩展属性（只动副本，原装不碰）；剥不掉也不致命，继续往下，
+    # 最终以能否正常启动为准。
+    subprocess.run(["xattr", "-cr", str(app_copy)], capture_output=True, text=True)
+
     tmp_plist_path = None
     plist_path = entitlements_plist
     if plist_path is None:
@@ -151,8 +156,11 @@ def prepare_app(dest_dir, *, source_app=None, entitlements_plist=None) -> StepRe
         tmp_plist_path = tmp.name
         plist_path = tmp_plist_path
 
-    wechat_bin = app_copy / "Contents" / "MacOS" / "WeChat"
-    sign_cmd = ["codesign", "-f", "-s", "-", "--entitlements", str(plist_path), str(wechat_bin)]
+    # 重签整个 .app 包（--deep：把嵌套的 framework/helper/dylib 连同顶层包一起 ad-hoc
+    # 重签，重新密封每一层的 CodeResources），而不是只签里层那个主二进制——只签二进制会
+    # 让包级签名与被换过签名的二进制对不上，Gatekeeper 直接判「已损坏」。entitlements 仍
+    # 只落在主可执行文件上。原装 app 全程不碰。
+    sign_cmd = ["codesign", "-f", "-s", "-", "--deep", "--entitlements", str(plist_path), str(app_copy)]
     sign = subprocess.run(sign_cmd, capture_output=True, text=True)
     if tmp_plist_path is not None:
         try:

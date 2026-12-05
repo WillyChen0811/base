@@ -5,7 +5,8 @@
     "python-docx>=1.0.0", "openpyxl>=3.1.0", "xlrd>=2.0.1",
     "cryptography>=44.0.0", "pyspnego", "pyasn1", "requests>=2.31.0", "urllib3>=2.0.0",
     "tqdm",
-    "pysubs2>=1.7.0", "paramiko>=3.4", "sqlalchemy>=2.0.36", "psycopg[binary]>=3.2", "numpy", "rapidfuzz>=3.0"
+    "pysubs2>=1.7.0", "paramiko>=3.4", "sqlalchemy>=2.0.36", "psycopg[binary]>=3.2", "numpy", "rapidfuzz>=3.0",
+    "zstandard", "sqlcipher3"
   ],
   "conda": ["ffmpeg"],
   "repos": {},

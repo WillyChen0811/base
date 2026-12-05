@@ -27,6 +27,10 @@
 - `pybase.audio`：任意音视频解码成 16 kHz 单声道 PCM（经 ffmpeg 管道）、能量 VAD（阈值自适应）、
   本机麦克风轨与会议混音轨对齐（包络互相关，几小时的轨分块估计）、混音每段话标本机/远端/同时说
   （`pip install "pybase[audio]"`，numpy）。用法、阈值来历与局限见 `pybase/audio/README.md`
+- `pybase.wechat`：个人微信（macOS 4.2.0）聊天记录备份核心（`pip install "pybase[wechat]"`）。
+  `sync(account_dir, key, work_dir, progress=None, cancel=None) -> dict`：cp -c 快照 → 增量镜像（SQLCipher 4 页解密，WAL 只回放已提交帧）
+  → 追加进只增不减的归档 `work_dir/archive.sqlite`；`sqlcipher.verify_key(db_path, key: bytes) -> bool`；
+  `query.chats/messages/search(archive, ...)`；`find_accounts(root=None)`。只读微信目录，抓密钥不在本包范围
 - `pybase.asr`：语音识别（中文/英文 × 整段/实时），两个后端同一套接口：`AppleSpeech`（macOS 26+ 系统自带
   SpeechAnalyzer，零 pip 依赖，需 swiftc）与 `MlxAudio`（mlx-audio，Apple Silicon，`pip install "pybase[asr-mlx]"`）；
   另有远程识别 `transcribe_remote`/`refine_cues`（服务器上 Whisper 定时间 + Qwen 出文字，零 pip 依赖，带断点）
@@ -203,6 +207,7 @@ pip install -e "./py[all]"
 | `asr-mlx` | mlx-audio（仅 Apple Silicon） | `pybase.asr.MlxAudio` |
 | `audio` | numpy（解码另需 ffmpeg 可执行文件） | `pybase.audio` |
 | `textsplit` | rapidfuzz（可选：没装退回 difflib） | `pybase.textsplit` 回溯校验的近似比对 |
+| `wechat` | cryptography（zstd 正文另需 Python 3.14+ / `zstandard` / 系统 libzstd 之一） | `pybase.wechat` |
 | `all` | 以上全部 | —— |
 
 ## 测试

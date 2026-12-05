@@ -161,6 +161,20 @@
 - 事件的 `source` 只表示"哪台机器"（本机 local）；监听来源 route/store 并进 kind（`live_route_*`/`live_store_*`）
 - `diff.py` 比的是"配置"：忽略 `expire`、带 `%` 的链路本地路由、mihomo 连接/流量计数、owners 的 evidence
 
+### wechat
+- 只读微信目录：快照、镜像、归档全在调用方给的工作目录；密钥是 32 字节**二进制**口令（`sqlite3_key` 语义，要过 KDF），
+  不是 raw key（`x'..'`）也不是文本口令的 hex；全账号共用一把，每库 salt 不同。`verify_key(db_path, key) -> bool` 是 `keycapture` 依赖的契约，签名不改
+- SQLCipher 参数：PBKDF2-SHA512 256000 轮、页 4096、reserve 80（IV16+HMAC64）、HMAC 密钥 = PBKDF2(加密密钥, salt xor 0x3a, 2 轮)、
+  HMAC 末尾拼**小端**页号。镜像里 reserve（头偏移 20 = 80）必须保留，不能改成 0，否则 B 树布局错位
+- WAL 帧体是加密页、校验和算在密文上，只回放到最后一个提交帧；镜像页头偏移 18/19 改回 1（回滚模式）才能脱离 `-wal` 独立打开
+- 快照拍前拍后要 stat 比对，期间变了就重拍（db 与 wal 非同一时刻，遇到 checkpoint 会拼出不一致的快照）
+- salt 变了（换钥/`.factory` 重加密）只报 `salt_changed`，绝不覆盖镜像和归档；`accept_new_salt=True` 才把旧镜像**改名**保留再重建，重建后 local_id 会从头开始，水位随之清零
+- 归档只增不减：`messages` 有触发器禁 UPDATE/DELETE；去重键 (会话, local_id)，已在归档里的不改；归档与水位同一事务，缺 zstd 等中途出错整库回滚
+- zstd 解压顺序 `compression.zstd`(3.14+) → `zstandard` → ctypes 系统 libzstd；都没有抛 `ZstdUnavailable`，不要吞掉当成空正文
+- media 库表结构没在真机确认，通用「按 rowid 水位原样搬整表新增行」到 `raw_<库>__<表>`；群成员表（`chatroom_member`）列语义同样待真机确认
+- 模块顶层只 import 标准库，cryptography 在函数内 import；`__init__` 用 `__getattr__` 延迟
+- 抄思路来源：wang2032/wechat-macos-reverse (MIT)；不要参考 ylytdeng/wechat-decrypt（已封禁），GPL/AGPL 项目只借思路
+
 ### cmdproto
 - 只有机制：注册表数据、实现表 `impls`、原子表 `atoms`、`computed_defaults` 全由调用方注入，不内置任何指令/原子/缺省；
   项目策略（来源筛选、路径白名单、取最新）写在 `Session` 子类的钩子里（`prepare`/`check`/`before_execute`/`after_execute`/`finish`），别加回本库

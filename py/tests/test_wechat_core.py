@@ -479,7 +479,7 @@ def test_sync_full(world):
     names = dict(rows(a, "select username, display_name from contacts"))
     assert names["wxid_alice"] == "爱丽丝" and names["wxid_bob"] == "Bob"
     # 群成员
-    assert sorted(rows(a, "select member from group_members where room='123@chatroom'")) == [(ME,), ("wxid_bob",)]
+    assert sorted(rows(a, "select member from group_members where room='123@chatroom'")) == sorted([(ME,), ("wxid_bob",)])
     # 单聊
     m = {x[0]: x for x in rows(a, "select local_id, sender, is_self, text, media_kind, media_name, media_path,"
                                    " base_type from messages where chat='wxid_alice'")}
@@ -631,8 +631,9 @@ def test_query(world):
     world.sync()
     a = world.archive
     cs = q.chats(a)
-    assert [c["username"] for c in cs][0] == "wxid_alice"          # 最近消息在前（T0+5 之后 bob T0+20、群 T0+41）
-    assert cs[0]["username"] == "123@chatroom" or True
+    assert cs[0]["username"] == "123@chatroom"                     # 最近消息在前：群 T0+41 最新
+    assert cs[-1]["username"] == "wxid_alice" or cs[-1]["username"] == "wxid_bob"
+    assert cs[0]["username"] != "wxid_alice"
     byname = {c["username"]: c for c in cs}
     assert byname["wxid_alice"]["name"] == "爱丽丝" and byname["wxid_alice"]["msg_count"] == 5
     assert [c["last_time"] for c in cs] == sorted((c["last_time"] for c in cs), reverse=True)

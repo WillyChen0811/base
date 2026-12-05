@@ -24,6 +24,8 @@ _LAZY = {
     "capture": "keycapture", "compile_hook": "keycapture", "prepare_app": "keycapture",
     "launch": "keycapture", "wait_for_key": "keycapture", "KeyCaptureError": "keycapture",
     "StepResult": "keycapture",
+    "save_key": "keychain", "load_key": "keychain", "delete_key": "keychain",
+    "KeychainError": "keychain",
 }
 
 
@@ -31,7 +33,7 @@ def __getattr__(name: str):
     import importlib
     if name in _LAZY:
         return getattr(importlib.import_module("." + _LAZY[name], __name__), name)
-    if name in ("sqlcipher", "mirror", "archive", "query", "keycapture"):
+    if name in ("sqlcipher", "mirror", "archive", "query", "keycapture", "keychain"):
         return importlib.import_module("." + name, __name__)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

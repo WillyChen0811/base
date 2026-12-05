@@ -428,11 +428,3 @@ def test_capture_没有账号目录时返回清楚的错误(tmp_path, monkeypatc
     result = keycapture.capture(work_dir=tmp_path / "work")
     assert result["ok"] is False
     assert "账号" in result["error"]
-
-
-def test_capture_缺find_accounts接口时报清楚的错(tmp_path):
-    # 模拟 T1 还没就位：这个包的 __getattr__ 本身不认得 find_accounts，
-    # `from pybase.wechat import find_accounts` 会走 AttributeError → capture 转成清楚的错误
-    result = keycapture.capture(work_dir=tmp_path / "work")
-    assert result["ok"] is False
-    assert "find_accounts" in result["error"]

@@ -330,7 +330,7 @@ class Archive:
         n2i = {}
         for t in ("name2id", "Name2Id"):
             if t in tables:
-                n2i = {i: u for i, u in s.execute(f"SELECT rowid, user_name FROM {t}") if isinstance(u, str)}
+                n2i = {i: u for i, u in s.execute(f"SELECT rowid, username FROM {t}") if isinstance(u, str)}
                 break
         by_room: dict[str, set] = {}
         for rid, mid in s.execute("SELECT room_id, member_id FROM chatroom_member"):
@@ -396,9 +396,12 @@ class Archive:
         try:
             self._begin_source(src, salt)
             id2user = {}
-            if "Name2Id" in {r[0] for r in s.execute("SELECT name FROM sqlite_master")}:
-                id2user = {i: u for i, u in s.execute("SELECT rowid, user_name FROM Name2Id")
-                           if isinstance(u, str)}
+            n2i_tables = {r[0] for r in s.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for t in ("name2id", "Name2Id"):      # 真机(4.2.0)是小写 name2id，列是 username（不是 user_name）
+                if t in n2i_tables:
+                    id2user = {i: u for i, u in s.execute(f"SELECT rowid, username FROM {t}")
+                               if isinstance(u, str)}
+                    break
             md5map = {hashlib.md5(u.encode()).hexdigest(): u
                       for u in (self.known_usernames() | set(id2user.values()))}
             tables = [r[0] for r in s.execute(

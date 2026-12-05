@@ -195,8 +195,8 @@ def session_schema(c):
 
 def message_schema(zstd=True):
     def f(c):
-        c.execute("CREATE TABLE Name2Id(user_name TEXT PRIMARY KEY, is_session INTEGER)")
-        c.executemany("INSERT INTO Name2Id VALUES(?,?)",
+        c.execute("CREATE TABLE name2id(username TEXT PRIMARY KEY, is_session INTEGER)")   # 真机(4.2.0)形态：小写表名、列 username
+        c.executemany("INSERT INTO name2id VALUES(?,?)",
                       [(ME, 0), ("wxid_alice", 1), ("wxid_bob", 1), ("123@chatroom", 1)])
         for chat in ("wxid_alice", "wxid_bob", "123@chatroom"):
             c.execute(MSG_DDL.format(t=mdb(chat)))
@@ -578,7 +578,7 @@ def test_salt_changed_keeps_mirror_and_archive(world, tmp_path):
     mpath = world.work / "mirror" / "message/message_0.db"
     m_before = mpath.read_bytes()
     # 微信把消息库换 salt 重加密成一个新的（这里是空库）
-    new = Src(tmp_path, "newmsg", b"Z" * 16, lambda c: c.execute("create table Name2Id(user_name text)"))
+    new = Src(tmp_path, "newmsg", b"Z" * 16, lambda c: c.execute("create table name2id(username text)"))
     new.publish(str(world.dbs / "message/message_0.db"))
     (world.dbs / "message" / "message_0.db.factory").mkdir()
     r = world.sync()

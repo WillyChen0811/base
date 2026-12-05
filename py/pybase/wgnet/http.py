@@ -75,14 +75,15 @@ MAX_REDIRECTS = 5
 
 
 def request(method: str, url: str, headers: Optional[Dict[str, str]] = None, body=None,
-            timeout: float = 30, stream: bool = False, context: Optional[ssl.SSLContext] = None) -> Response:
+            timeout: float = 30, stream: bool = False, context: Optional[ssl.SSLContext] = None,
+            *, follow_redirects: bool = True) -> Response:
     """发一次请求。stream=False 先读完 body 并关连接；stream=True 由调用方 read()/close()。
     context 只用于 https（缺省系统证书校验）。跟随重定向同 urllib：303 及 POST 遇 301/302 改 GET 去掉正文，
-    307/308 原样重发。"""
+    307/308 原样重发。follow_redirects=False 时直接交出重定向响应。"""
     for _ in range(MAX_REDIRECTS + 1):
         r = _once(method, url, headers, body, timeout, stream, context)
         loc = r.headers.get("Location")
-        if r.status not in _REDIRECT or not loc:
+        if not follow_redirects or r.status not in _REDIRECT or not loc:
             return r
         r.close()
         url = urljoin(url, loc)

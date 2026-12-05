@@ -301,6 +301,7 @@ def test_http_跟随重定向():
     try:
         assert wgnet.http.get(base + "/a").body == b"GET /b"
         assert wgnet.http.post(base + "/p", b"x").body == b"GET /b"      # 303 改 GET
+        assert wgnet.http.post(base + "/p", b"x", follow_redirects=False).status == 303
         with pytest.raises(OSError, match="重定向超过"):
             wgnet.http.get(base + "/loop")
     finally:

@@ -14,7 +14,9 @@
 from __future__ import annotations
 
 import os
+import stat
 import time
+from contextlib import ExitStack, contextmanager
 
 _LAZY = {
     "verify_key": "sqlcipher", "decrypt_db": "sqlcipher", "decrypt_page": "sqlcipher",
@@ -60,6 +62,51 @@ def find_accounts(root=None) -> list[dict]:
         out.append({"name": n, "path": p, "db_storage": os.path.join(p, "db_storage"),
                     "wxid": n.rsplit("_", 1)[0] if "_" in n else n})
     return out
+
+
+def _account_root(account_dir) -> str:
+    parent, name = os.path.split(os.path.abspath(account_dir))
+    root = os.path.join(os.path.realpath(parent), name)
+    if not name or os.path.islink(root):
+        raise ValueError("微信账号目录无效")
+    return root
+
+
+def _resolve_media_path(root: str, rel: str) -> str:
+    if not isinstance(rel, str) or not rel or "\0" in rel or ".." in rel.split(os.sep):
+        raise ValueError("微信文件路径无效")
+    path = os.path.realpath(os.path.join(root, rel))
+    if not path.startswith(root + os.sep):
+        raise ValueError("微信文件路径超出账号目录")
+    if not os.path.isfile(path):
+        raise ValueError("微信文件不存在或不是普通文件")
+    return path
+
+
+def resolve_media_path(account_dir, rel: str) -> str:
+    """解析账号相对媒体路径，仅接受账号目录内的现有普通文件。"""
+    return _resolve_media_path(_account_root(account_dir), rel)
+
+
+@contextmanager
+def open_media_file(account_dir, rel: str):
+    """校验后按目录描述符打开，防止校验与打开之间被换成软链。"""
+    root = _account_root(account_dir)
+    path = _resolve_media_path(root, rel)
+    *parents, name = os.path.relpath(path, root).split(os.sep)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        fd = os.open(root, dir_flags)
+        stack.callback(os.close, fd)
+        for parent in parents:
+            fd = os.open(parent, dir_flags, dir_fd=fd)
+            stack.callback(os.close, fd)
+        file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        stack.callback(os.close, file_fd)
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+            raise ValueError("微信文件不是普通文件")
+        with os.fdopen(file_fd, "rb", closefd=False) as f:
+            yield f
 
 
 def _discover(db_storage: str) -> list[str]:

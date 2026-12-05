@@ -174,6 +174,20 @@
 - media 库表结构没在真机确认，通用「按 rowid 水位原样搬整表新增行」到 `raw_<库>__<表>`；群成员表（`chatroom_member`）列语义同样待真机确认
 - 模块顶层只 import 标准库，cryptography 在函数内 import；`__init__` 用 `__getattr__` 延迟
 - 抄思路来源：wang2032/wechat-macos-reverse (MIT)；不要参考 ylytdeng/wechat-decrypt（已封禁），GPL/AGPL 项目只借思路
+- 只服务本机、本人账号；仓库里不内置、也不测试任何真实账号/密钥/聊天内容
+- `keycapture`：取主密钥靠截获微信进程里 `CCKeyDerivationPBKDF` 的调用参数（interpose dylib，见
+  `pybase/wechat/hook/wxhook.c`），这条路径只在 **SIP disabled + Apple Silicon（arm64e）** 上走得通——
+  断点/改码类路线全部撞在代码签名上
+- 取钥必须用**重签名的微信副本**（ad-hoc 签名 + `disable-library-validation` +
+  `allow-dyld-environment-variables` 两条 entitlements），原装 `/Applications/WeChat.app` 全程不碰、
+  不改签；用户只在弹出的副本窗口里登录一次，不敲命令
+- dylib 只记符合微信库口令特征的那一次调用（`rounds==256000 && prf==SHA512 && passwordLen==32`），
+  按 `PYBASE_WXKEY_OUT` 环境变量指定的路径写、0600 权限；没给这个环境变量什么都不写——不回落
+  `/tmp`、不写 stderr、不记派生结果（派生结果不是账号主密钥，截获口令参数才是）
+- 密钥只经函数返回值在内存里传递：`keycapture` 自己不落盘、不写日志，是否持久化、怎么持久化由
+  调用方决定（可参考 `pybase.crypto`）
+- 候选密钥必须先过 `sqlcipher.verify_key` 校验才能算数（同一进程里微信自己的 `rounds=2` 二级派生会撞上粗筛特征）
+- 微信升级可能改变 PBKDF2 参数或整个密钥语义；`wxhook.c` 的筛选特征、`sqlcipher` 的页格式参数要跟着重新核对
 
 ### cmdproto
 - 只有机制：注册表数据、实现表 `impls`、原子表 `atoms`、`computed_defaults` 全由调用方注入，不内置任何指令/原子/缺省；

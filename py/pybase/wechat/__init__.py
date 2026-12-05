@@ -21,6 +21,9 @@ _LAZY = {
     "mirror_db": "mirror", "Archive": "archive", "ZstdUnavailable": "archive",
     "chats": "query", "messages": "query", "search": "query", "resolve_chat": "query",
     "ArchiveReader": "query", "AmbiguousChat": "query", "ChatNotFound": "query",
+    "capture": "keycapture", "compile_hook": "keycapture", "prepare_app": "keycapture",
+    "launch": "keycapture", "wait_for_key": "keycapture", "KeyCaptureError": "keycapture",
+    "StepResult": "keycapture",
 }
 
 
@@ -28,7 +31,7 @@ def __getattr__(name: str):
     import importlib
     if name in _LAZY:
         return getattr(importlib.import_module("." + _LAZY[name], __name__), name)
-    if name in ("sqlcipher", "mirror", "archive", "query"):
+    if name in ("sqlcipher", "mirror", "archive", "query", "keycapture"):
         return importlib.import_module("." + name, __name__)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

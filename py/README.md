@@ -84,6 +84,35 @@
   让终端请本地代理协查，只拿得到用户转回的话。见 `pybase/outbox/README.md`
 - `pybase.dictionary`：词典查询统一模型（`Entry`，必带出处与授权说明）+ 数据源适配器。**不内置任何词典数据**；
   目前有 `macos`（系统『词典』App 里已下载的词典，ctypes 直调，零依赖，仅限本机个人使用）
+- `pybase.wechat`：macOS 微信本地聊天记录的基础能力，仅限本机、本人账号。`keycapture` 负责取账号主密钥
+  （见下方「wechat.keycapture 调用契约」）；库解密、汇总、查询见模块内其余子模块的文档
+
+## wechat.keycapture 调用契约
+
+取账号主密钥分四步，每步都单独可调、都返回 `StepResult(ok, message, data)`（`message` 是给人看的中文
+说明），方便设置页按钮分步驱动并汇报进度：
+
+```python
+from pybase.wechat import keycapture
+
+step = keycapture.compile_hook(work_dir)           # clang 编译 wxhook.c → dylib
+step = keycapture.prepare_app(work_dir)            # 克隆官方 WeChat.app，只对副本重签名
+step = keycapture.launch(app_copy, dylib, out_file)  # 带环境变量启动副本，data["process"] 是 Popen
+step = keycapture.wait_for_key(out_file, verify_db, cancel=cancel_event, timeout=300)  # 轮询+校验
+```
+
+`keycapture.capture(account_dir=None, work_dir=None, progress=None, cancel=None, timeout=300)` 是把以上
+串成一步的高层入口，`progress(phase, message)` 在每步开始时回调一次（`phase` ∈
+`locate/compile/prepare/launch/wait/done`），返回：
+
+```python
+{"ok": bool, "key_hex": str | None, "account": str | None, "error": str | None}
+```
+
+密钥只经返回值交给调用方，`capture` 自己不落盘、不写日志；中间产物（dylib、重签名副本、候选密钥文件）
+结束前按需清理。`wait_for_key` 校验候选密钥用的是 `pybase.wechat.sqlcipher.verify_key(db_path, key: bytes)
+-> bool`；账号目录定位用 `pybase.wechat.find_accounts()`。踩坑的约束（SIP、重签名、arm64e 等）见
+base `CLAUDE.md` 的 `### wechat` 一节。
 
 ## office 模块：Word→PDF
 

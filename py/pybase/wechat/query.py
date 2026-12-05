@@ -108,6 +108,19 @@ def messages(archive, chat: str, since: int | None = None, until: int | None = N
     return [dict(r) for r in reversed(rows)]
 
 
+def message(archive, chat: str, local_id: int):
+    """精确一条消息（会话 + local_id）；没有这条回 None。查会话名同样走 resolve_chat 的规则。"""
+    username = resolve_chat(archive, chat)
+    conn = _open(archive)
+    try:
+        rows = conn.execute(
+            f"SELECT {_MSG_COLS} {_MSG_FROM} WHERE m.chat = ? AND m.local_id = ?",
+            (username, int(local_id))).fetchall()
+    finally:
+        conn.close()
+    return dict(rows[0]) if rows else None
+
+
 def search(archive, q: str, chat: str | None = None, since: int | None = None,
            until: int | None = None, limit: int = 50) -> list[dict]:
     """在消息文本里找子串（不区分 ASCII 大小写），最新的在前。"""
@@ -143,6 +156,9 @@ class ArchiveReader:
 
     def messages(self, chat, **kw):
         return messages(self.path, chat, **kw)
+
+    def message(self, chat, local_id):
+        return message(self.path, chat, local_id)
 
     def search(self, q, **kw):
         return search(self.path, q, **kw)

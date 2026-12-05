@@ -20,7 +20,7 @@ _LAZY = {
     "verify_key": "sqlcipher", "decrypt_db": "sqlcipher", "decrypt_page": "sqlcipher",
     "PageCipher": "sqlcipher", "SqlcipherError": "sqlcipher",
     "mirror_db": "mirror", "Archive": "archive", "ZstdUnavailable": "archive",
-    "chats": "query", "messages": "query", "search": "query", "resolve_chat": "query",
+    "chats": "query", "messages": "query", "message": "query", "search": "query", "resolve_chat": "query",
     "ArchiveReader": "query", "AmbiguousChat": "query", "ChatNotFound": "query",
     "capture": "keycapture", "compile_hook": "keycapture", "prepare_app": "keycapture",
     "launch": "keycapture", "wait_for_key": "keycapture", "KeyCaptureError": "keycapture",

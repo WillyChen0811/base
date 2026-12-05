@@ -645,6 +645,9 @@ def test_query(world):
     assert [m["local_id"] for m in q.messages(a, "wxid_alice", limit=2)] == [4, 5]       # 最新 2 条，正序
     assert [m["local_id"] for m in q.messages(a, "wxid_alice", limit=2, before_id=4)] == [2, 3]
     assert [m["local_id"] for m in q.messages(a, "wxid_alice", since=T0 + 2, until=T0 + 4)] == [2, 3]
+    one = q.message(a, "wxid_alice", 3)                               # 精确一条（清单引用用）
+    assert one["local_id"] == 3 and one["chat"] == "wxid_alice"
+    assert q.message(a, "wxid_alice", 99) is None
     # 显示名：精确 > 唯一包含 > 多个报候选
     assert q.resolve_chat(a, "爱丽丝") == "wxid_alice"
     assert q.resolve_chat(a, "测试") == "123@chatroom"

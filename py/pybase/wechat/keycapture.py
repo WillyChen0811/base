@@ -156,11 +156,14 @@ def prepare_app(dest_dir, *, source_app=None, entitlements_plist=None) -> StepRe
         tmp_plist_path = tmp.name
         plist_path = tmp_plist_path
 
-    # 重签整个 .app 包（--deep：把嵌套的 framework/helper/dylib 连同顶层包一起 ad-hoc
-    # 重签，重新密封每一层的 CodeResources），而不是只签里层那个主二进制——只签二进制会
-    # 让包级签名与被换过签名的二进制对不上，Gatekeeper 直接判「已损坏」。entitlements 仍
-    # 只落在主可执行文件上。原装 app 全程不碰。
-    sign_cmd = ["codesign", "-f", "-s", "-", "--deep", "--entitlements", str(plist_path), str(app_copy)]
+    # 只对副本的主可执行文件做 ad-hoc 重签（参考项目 wang2032 的做法；苹果 DTS 也建议
+    # entitlements 只加在主程序上）。**绝不用 --deep**：微信那些嵌套 framework/helper 本来
+    # 带着苹果的有效签名，--deep 会把它们一并换成 ad-hoc，反而让签名在 exec 阶段就无效
+    # （Taskgated Invalid Signature，进程被 SIGKILL）。保留嵌套签名 + 主程序 ad-hoc +
+    # disable-library-validation，才是能注入 dylib 又能启动的组合。隔离属性已在上面 xattr
+    # 剥掉，避免 Gatekeeper 判「已损坏」/触发 App Translocation。原装 app 全程不碰。
+    wechat_bin = app_copy / "Contents" / "MacOS" / "WeChat"
+    sign_cmd = ["codesign", "-f", "-s", "-", "--entitlements", str(plist_path), str(wechat_bin)]
     sign = subprocess.run(sign_cmd, capture_output=True, text=True)
     if tmp_plist_path is not None:
         try:

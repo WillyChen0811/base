@@ -7,7 +7,7 @@
     "tqdm",
     "pysubs2>=1.7.0", "paramiko>=3.4", "sqlalchemy>=2.0.36", "psycopg[binary]>=3.2", "numpy", "rapidfuzz>=3.0"
   ],
-  "conda": ["ffmpeg"],
+  "conda": ["ffmpeg", "sqlcipher"],
   "repos": {},
   "pythonpath": ["py"],
   "env": {"PYBASE_LONG_AUDIO_TEST": "1", "PYBASE_TEST_REPORT_DIR": "{run}/out"}

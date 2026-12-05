@@ -74,9 +74,13 @@ audio = [
 textsplit = [
     "rapidfuzz>=3.0",
 ]
+# wechat：SQLCipher 4 页解密用 cryptography；zstd 正文解压按 compression.zstd(3.14+) → zstandard → 系统 libzstd 顺序找，不强制装
+wechat = [
+    "cryptography>=44.0.0",
+]
 # 引用自身 extras（pip >= 21.2），新增 extra 时只要在这里加名字，不会漏抄依赖
 all = [
-    "pybase[docx,sheets,smb,crypto,office,office-word,rpc-server,subtitle,asr-mlx,net,ssh,db,postgres,audio,textsplit]",
+    "pybase[docx,sheets,smb,crypto,office,office-word,rpc-server,subtitle,asr-mlx,net,ssh,db,postgres,audio,textsplit,wechat]",
 ]
 dev = [
     "pytest>=7.0.0",

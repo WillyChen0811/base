@@ -43,6 +43,8 @@ def test_add_numbers_from_one_and_never_reuses(wd):
     assert picks.add(wd, "file", file_path="/m/1.jpg") == "w3"
     assert picks.remove(wd, "w2") is True
     assert picks.add(wd, "chat", chat="b") == "w4"           # 删掉 w2 也不复用，接着最大号排
+    assert picks.remove(wd, "w4") is True                    # 删掉当前最高号……
+    assert picks.add(wd, "chat", chat="c") == "w5"           # ……再加也不回退到 w4（单调，旧引用不会指到别的东西）
 
 
 def test_bad_kind_raises(wd):

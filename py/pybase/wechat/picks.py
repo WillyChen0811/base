@@ -27,6 +27,8 @@ _CREATE = """CREATE TABLE IF NOT EXISTS picks (
 )"""
 _COLS = "handle, kind, chat, local_id, file_path, note, added_at"
 _HANDLE_RE = re.compile(r"w(\d+)")
+# 单调序号：记「下一个要发的号」，删了号也不往回退，序号永不复用（旧引用不会指到别的东西）。
+_CREATE_SEQ = "CREATE TABLE IF NOT EXISTS pick_seq (k TEXT PRIMARY KEY, v INTEGER NOT NULL)"
 
 
 def picks_path(work_dir) -> str:
@@ -55,23 +57,31 @@ def _select(conn, sql, args=()):
 
 
 def add(work_dir, kind: str, *, chat=None, local_id=None, file_path=None, note="") -> str:
-    """登记一条，分配下一个空闲序号（现有最大 N + 1，从 1 起），返回序号。kind 不对抛 ValueError。"""
+    """登记一条，分配一个单调递增、永不复用的序号（w1、w2…；删了号也不回退，旧引用不会指到别的东西），
+    返回序号。并发 add 用 BEGIN IMMEDIATE 串行，不会撞到同一个号。kind 不对抛 ValueError。"""
     if kind not in KINDS:
         raise ValueError(f"kind 要是 {' / '.join(KINDS)} 之一：{kind!r}")
     work_dir = os.fspath(work_dir)
     os.makedirs(work_dir, exist_ok=True)
-    conn = sqlite3.connect(picks_path(work_dir))
+    conn = sqlite3.connect(picks_path(work_dir), isolation_level=None, timeout=10)
     try:
         conn.execute(_CREATE)
-        mx = 0
-        for (h,) in conn.execute("SELECT handle FROM picks"):
-            m = _HANDLE_RE.fullmatch(h or "")
-            if m:
-                mx = max(mx, int(m.group(1)))
-        handle = f"w{mx + 1}"
+        conn.execute(_CREATE_SEQ)
+        conn.execute("BEGIN IMMEDIATE")           # 串行化「取号 + 插入」，并发 add 不会撞号
+        row = conn.execute("SELECT v FROM pick_seq WHERE k='n'").fetchone()
+        n = (row[0] if row else 0) + 1
+        conn.execute("INSERT INTO pick_seq (k, v) VALUES ('n', ?) "
+                     "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (n,))
+        handle = f"w{n}"
         conn.execute(f"INSERT INTO picks ({_COLS}) VALUES (?,?,?,?,?,?,?)",
                      (handle, kind, chat, local_id, file_path, note or "", time.time()))
-        conn.commit()
+        conn.execute("COMMIT")
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
     finally:
         conn.close()
     return handle

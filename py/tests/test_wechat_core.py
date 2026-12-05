@@ -346,39 +346,47 @@ def test_wal_checksum_break_stops_replay(tmp_path):
 
 # ------------------------------------------------------------------ 与真 SQLCipher 交叉验证
 
-def _sqlcipher_bin():
-    return shutil.which("sqlcipher")
-
-
-@pytest.mark.skipif(not _sqlcipher_bin(), reason="没有 sqlcipher 命令行")
 def test_cross_check_real_sqlcipher(tmp_path):
-    pw = b"0123456789abcdefghijklmnopqrstuv"      # 32 字节，可打印，文本口令与二进制语义字节一致
+    """真 SQLCipher 4（pip 的 sqlcipher3 绑定，自带 amalgamation）生成库 → 我们的解密器解开。
+    口令用 32 个可打印 ASCII 字节：文本口令与 sqlite3_key(32 字节) 同样经 KDF，字节一致。"""
+    sqlcipher3 = pytest.importorskip("sqlcipher3")
+    pw = b"0123456789abcdefghijklmnopqrstuv"
     db = str(tmp_path / "real.db")
-    k = pw.decode()
-    first = (f"PRAGMA key='{k}';\ncreate table t(i integer primary key, s text);\n"
-             "insert into t select value, hex(randomblob(300)) from "
-             "(with recursive c(value) as (select 1 union all select value+1 from c where value<300) "
-             "select value from c);\n")
-    subprocess.run([_sqlcipher_bin(), db], input=first, text=True, check=True, capture_output=True, timeout=120)
-    # 第二个进程保持连接、不 checkpoint，然后被杀：留下带已提交帧的 -wal
-    p = subprocess.Popen([_sqlcipher_bin(), db], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    p.stdin.write(f"PRAGMA key='{k}';\nPRAGMA journal_mode=wal;\nPRAGMA wal_autocheckpoint=0;\n"
-                  "insert into t select i+1000, hex(randomblob(300)) from t;\n"
-                  "select 'DONE';\n")
-    p.stdin.flush()
-    for line in p.stdout:
-        if line.strip() == "DONE":
-            break
-    p.kill()
-    p.wait()
-    assert os.path.exists(db + "-wal") and os.path.getsize(db + "-wal") > 0
-    assert sc.verify_key(db, pw) is True
-    assert sc.verify_key(db, bytes(32)) is False
+
+    def setup(c):
+        c.execute(f"PRAGMA key='{pw.decode()}'")
+        # 对齐 SQLCipher 4 默认
+        c.execute("PRAGMA cipher_page_size=4096")
+        c.execute("PRAGMA kdf_iter=256000")
+        c.execute("PRAGMA cipher_hmac_algorithm=HMAC_SHA512")
+        c.execute("PRAGMA cipher_kdf_algorithm=PBKDF2_HMAC_SHA512")
+
+    c = sqlcipher3.connect(db)
+    setup(c)
+    c.execute("create table t(i integer primary key, s text)")
+    c.executemany("insert into t(s) values(?)", ((os.urandom(150).hex(),) for _ in range(300)))
+    c.commit()
+    c.execute("PRAGMA journal_mode=wal")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("insert into t(s) select s from t")           # 600 行，新页只在 WAL 里
+    c.commit()
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    shutil.copy(db, snap / "real.db")                        # 连接还开着：拷到的就是微信运行中的状态
+    shutil.copy(db + "-wal", snap / "real.db-wal")
+    c.close()
+    sdb = str(snap / "real.db")
+    assert os.path.getsize(sdb + "-wal") > 32
+    assert sc.verify_key(sdb, pw) is True
+    assert sc.verify_key(sdb, bytes(32)) is False
     out = str(tmp_path / "plain.db")
-    info = sc.decrypt_db(db, pw, out)
+    info = sc.decrypt_db(sdb, pw, out)
     assert info["wal_frames"] > 0
     assert rows(out, "pragma integrity_check") == [("ok",)]
     assert rows(out, "select count(*) from t") == [(600,)]
+    # 镜像路径也走一遍
+    r = mir.mirror_db(sdb, str(tmp_path / "mirror"), pw)
+    assert r["status"] == "ok" and rows(r["path"], "select count(*) from t") == [(600,)]
 
 
 # ------------------------------------------------------------------ mirror

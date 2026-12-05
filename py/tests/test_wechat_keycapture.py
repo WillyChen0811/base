@@ -17,7 +17,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import types
 
 import pytest
@@ -63,7 +65,7 @@ def test_wxhook_c_能被_clang_编译():
     if proc_probe.returncode != 0:
         pytest.skip("本机没有 CommonCrypto 头文件（非 macOS），跳过真实编译")
 
-    with __import__("tempfile").TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "wxhook.dylib")
         cmd = [cc, "-O2", "-dynamiclib", "-o", out, str(keycapture.WXHOOK_SOURCE),
                "-framework", "CoreFoundation"]
@@ -148,7 +150,7 @@ def test_prepare_app_只碰副本不碰原装(tmp_path, monkeypatch):
             app_copy = tmp_path / "work" / "WeChatHook.app"
             shutil.copytree(source_app, app_copy)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        if cmd[0] == "codesign" and "--entitlements" in cmd and cmd[2] == ":-":
+        if cmd[0] == "codesign" and ":-" in cmd:
             return subprocess.CompletedProcess(cmd, 0, stdout=sample_plist, stderr=b"")
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
@@ -308,11 +310,10 @@ def test_wait_for_key_cancel立即生效(tmp_path):
 
     _stub_sqlcipher(True)
 
-    import time as _time
-    t0 = _time.monotonic()
+    t0 = time.monotonic()
     result = keycapture.wait_for_key(out_file, tmp_path / "verify.db", cancel=cancel,
                                       timeout=60, poll_interval=1)
-    elapsed = _time.monotonic() - t0
+    elapsed = time.monotonic() - t0
 
     assert result.ok is False
     assert result.data.get("cancelled") is True
@@ -325,17 +326,15 @@ def test_wait_for_key_cancel在等待中途生效(tmp_path):
     _stub_sqlcipher(False)  # 没有 key 行，靠轮询等待
 
     def flipper():
-        import time as _time
-        _time.sleep(0.1)
+        time.sleep(0.1)
         cancel.set()
 
     t = threading.Thread(target=flipper)
     t.start()
-    import time as _time
-    t0 = _time.monotonic()
+    t0 = time.monotonic()
     result = keycapture.wait_for_key(out_file, tmp_path / "verify.db", cancel=cancel,
                                       timeout=60, poll_interval=0.05)
-    elapsed = _time.monotonic() - t0
+    elapsed = time.monotonic() - t0
     t.join()
 
     assert result.ok is False

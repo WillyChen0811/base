@@ -52,6 +52,25 @@ _EXTRA_ENTITLEMENTS = {
     "com.apple.security.cs.allow-dyld-environment-variables": True,
 }
 
+# 原装微信是 App Store 版，entitlements 里带着一批"受限"项：它们要么绑定描述文件 /
+# Apple 证书（application-identifier、team-identifier、app-groups、keychain 组、
+# com.apple.developer.*），要么把进程关进沙盒容器（app-sandbox）。副本用 ad-hoc(-s -)
+# 重签时既没证书也没描述文件，内核(AMFI)一看到这些授权就判签名无效，启动即 SIGKILL
+# （Taskgated Invalid Signature）。所以重签前把它们剥掉——剥掉沙盒后副本以真实路径读
+# 账号目录即可，不需要容器映射；网络、文件读写之类的非受限项保留，登录/解库照常。
+_DROP_ENTITLEMENT_KEYS = frozenset({
+    "application-identifier",
+    "com.apple.application-identifier",
+    "com.apple.developer.team-identifier",
+    "keychain-access-groups",
+    "com.apple.security.app-sandbox",
+    "com.apple.security.application-groups",
+})
+_DROP_ENTITLEMENT_PREFIXES = (
+    "com.apple.developer.",
+    "com.apple.security.application-groups",
+)
+
 
 class KeyCaptureError(Exception):
     """取钥流程里不归某一步的意外情况。"""
@@ -101,6 +120,9 @@ def compile_hook(out_dir, *, cc: str = "clang") -> StepResult:
 
 def _inject_entitlements(plist_bytes: bytes) -> bytes:
     data = plistlib.loads(plist_bytes)
+    for key in list(data):
+        if key in _DROP_ENTITLEMENT_KEYS or key.startswith(_DROP_ENTITLEMENT_PREFIXES):
+            del data[key]
     data.update(_EXTRA_ENTITLEMENTS)
     return plistlib.dumps(data)
 

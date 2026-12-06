@@ -96,3 +96,91 @@ def test_file_is_plain_sqlite(wd):
 def test_registered_in_package():
     assert wechat.picks is picks
     assert wechat.__getattr__("picks") is picks
+
+
+def test_migrate_single_chat_keeps_old_rows_timestamps_and_duplicates(wd):
+    picks.add(wd, "message", chat="wxid_a", local_id=12, note="第一份备注")
+    picks.add(wd, "message", chat="wxid_a", local_id=12, note="第二份备注")
+    picks.add(wd, "file", file_path="msg/file/one.docx")
+    picks.add(wd, "chat", chat="wxid_a")
+    old = picks.list(wd)
+    with sqlite3.connect(picks.picks_path(wd)) as conn:
+        conn.execute("DROP TABLE pick_seq")  # 最早的扁平库没有独立发号表
+
+    group, = picks.list_groups(wd)
+    assert (group["gid"], group["name"], group["chat_username"], group["count"]) == (1, "分享1", "wxid_a", 4)
+    assert picks.list_members(wd, 1) == [
+        {key: row[key] for key in ("kind", "local_id", "file_path", "note", "added_at")} for row in old
+    ]
+    assert picks.list_groups(wd) == [group]
+    assert picks.add_member(wd, 1, "message", local_id=12)
+    assert picks.list_groups(wd)[0]["count"] == 4
+    assert picks.rename_group(wd, 1, "  项目文件  ")
+    assert picks.list_groups(wd)[0]["name"] == "项目文件"
+    assert picks.delete_group(wd, 1)
+    assert picks.list_groups(wd) == []
+    with sqlite3.connect(picks.picks_path(wd)) as conn:
+        assert conn.execute("SELECT count(*) FROM pick_member").fetchone() == (0,)
+    assert picks.create_group(wd, "wxid_a") == {"gid": 2, "name": "分享2", "chat_username": "wxid_a"}
+
+
+def test_migrate_multiple_chats_and_match_legacy_attachment_paths(wd):
+    picks.add(wd, "chat", chat="one")
+    picks.add(wd, "file", file_path="media/two")
+    picks.add(wd, "message", chat="two", local_id=5)
+    picks.add(wd, "file", file_path="media/unknown")
+    with sqlite3.connect(os.path.join(wd, "archive.sqlite")) as db:
+        db.execute("CREATE TABLE messages (chat TEXT, media_path TEXT)")
+        db.execute("INSERT INTO messages VALUES ('two', 'media/two')")
+    assert [(g["name"], g["chat_username"], g["count"]) for g in picks.list_groups(wd)] == [
+        ("分享1", "one", 1), ("分享2", "two", 2), ("分享3", "", 1),
+    ]
+    assert picks.list_members(wd, 2)[0]["file_path"] == "media/two"
+    assert picks.list_members(wd, 3)[0]["file_path"] == "media/unknown"
+
+
+def test_members_are_scoped_to_the_group_and_legacy_routes_stay_consistent(wd):
+    legacy = picks.add(wd, "chat", chat="one")
+    gid = picks.list_groups(wd)[0]["gid"]
+    other = picks.create_group(wd, "two", "  自选名称  ")
+    assert other["name"] == "自选名称"
+    for current in (gid, other["gid"]):
+        assert picks.add_member(wd, current, "message", local_id=1)
+    assert picks.remove_member(wd, gid, "message", local_id=1)
+    assert not picks.remove_member(wd, gid, "message", local_id=1)
+    assert picks.list_members(wd, other["gid"])[0]["local_id"] == 1
+    assert picks.remove_member(wd, gid, "chat")
+    assert picks.get(wd, legacy) is None
+    handle = picks.add(wd, "file", chat="one", file_path="media/one")
+    assert picks.list_members(wd, gid)[0]["file_path"] == "media/one"
+    assert picks.remove(wd, handle)
+    assert picks.list_members(wd, gid) == []
+
+
+def test_invalid_group_and_member_inputs(wd):
+    gid = picks.create_group(wd, "one")["gid"]
+    for name in (" ", "x" * 101, None):
+        with pytest.raises(ValueError):
+            picks.rename_group(wd, gid, name)
+    with pytest.raises(ValueError):
+        picks.create_group(wd, " ")
+    for kind, args in [("bad", {}), ("message", {}), ("message", {"local_id": True}), ("file", {"file_path": " "})]:
+        for operation in (picks.add_member, picks.remove_member):
+            with pytest.raises(ValueError):
+                operation(wd, gid, kind, **args)
+    for operation, args in [(picks.add_member, ("chat",)), (picks.remove_member, ("chat",)),
+                            (picks.list_members, ()), (picks.rename_group, ("新名字",)), (picks.delete_group, ())]:
+        with pytest.raises(ValueError):
+            operation(wd, 999, *args)
+
+
+def test_concurrent_migration_numbering_and_member_add(wd):
+    from concurrent.futures import ThreadPoolExecutor
+
+    picks.add(wd, "chat", chat="one")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        future_gids = [pool.submit(picks.create_group, wd, "two") for _ in range(12)]
+        assert sorted(f.result()["gid"] for f in future_gids) == list(range(2, 14))
+        future_adds = [pool.submit(picks.add_member, wd, 1, "message", 1) for _ in range(12)]
+        assert all(f.result() for f in future_adds)
+    assert [(row["kind"], row["local_id"]) for row in picks.list_members(wd, 1)] == [("chat", None), ("message", 1)]

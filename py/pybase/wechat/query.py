@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
+
+from .archive import file_metadata
 
 
 class ChatNotFound(LookupError):
@@ -24,6 +27,38 @@ def _open(path) -> sqlite3.Connection:
     c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     return c
+
+
+def file_hints(archive, chat: str, media_path: str) -> tuple[set[str], int | None]:
+    """从同一份归档快照读取该会话路径的 MD5 集合和唯一已知大小。"""
+    md5s, sizes = set(), set()
+    with closing(_open(archive)) as conn:
+        rows = conn.execute("SELECT raw FROM messages WHERE chat = ? AND media_kind = 'file' AND media_path = ?",
+                            (chat, media_path))
+        for (raw,) in rows:
+            body = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+            meta = file_metadata(body)
+            if meta["md5"] is not None:
+                md5s.add(meta["md5"])
+            if meta["size"] is not None:
+                sizes.add(meta["size"])
+    return md5s, sizes.pop() if len(sizes) == 1 else None
+
+
+def file_md5s(archive, chat: str, media_path: str) -> set[str]:
+    """按会话 username 和归档路径读取文件消息的内容 MD5。"""
+    md5s, _ = file_hints(archive, chat, media_path)
+    return md5s
+
+
+def file_chat(archive, media_path: str) -> str | None:
+    """为缺少会话的旧文件清单找唯一的来源会话。"""
+    with closing(_open(archive)) as conn:
+        rows = conn.execute("SELECT DISTINCT chat FROM messages WHERE media_kind = 'file' AND media_path = ? "
+                            "AND chat <> '' LIMIT 2", (media_path,)).fetchall()
+    if len(rows) > 1:
+        raise ValueError("微信文件路径对应多个会话")
+    return rows[0][0] if rows else None
 
 
 def _like(s: str) -> str:

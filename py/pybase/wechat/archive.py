@@ -15,6 +15,7 @@ import re
 import sqlite3
 import time
 from html import unescape
+from xml.etree import ElementTree
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
@@ -200,6 +201,28 @@ def split_group_sender(body: str, mapped: str) -> tuple[str, str]:
     if head == mapped or not mapped:
         return head, body[m.end():]
     return "", body
+
+
+def file_metadata(body: str) -> dict[str, str | int | None]:
+    """从文件消息读取 appmsg 级 MD5 及附件大小、扩展名。"""
+    meta = {"md5": None, "size": None, "ext": None}
+    _, xml = split_group_sender((body or "").lstrip(), "")
+    try:
+        root = ElementTree.fromstring(xml.lstrip("\ufeff").lstrip())
+    except ElementTree.ParseError:
+        return meta
+    appmsg = root if root.tag == "appmsg" else root.find("appmsg")
+    if appmsg is None:
+        return meta
+    md5 = appmsg.findtext("md5", "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{32}", md5):
+        meta["md5"] = md5.lower()
+    try:
+        meta["size"] = int(appmsg.findtext("appattach/totallen", ""))
+    except ValueError:
+        pass
+    meta["ext"] = appmsg.findtext("appattach/fileext", "").strip() or None
+    return meta
 
 
 # ---------------------------------------------------------------- 归档

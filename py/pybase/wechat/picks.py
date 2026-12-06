@@ -102,6 +102,17 @@ def get(work_dir, handle: str):
     return dict(rows[0]) if rows else None
 
 
+def group_chat_for_handle(work_dir, handle: str) -> str | None:
+    """读取旧序号迁移后所在组的会话，兼容尚未迁移的清单。"""
+    conn = _open_ro(work_dir)
+    if conn is None:
+        return None
+    with closing(conn):
+        rows = _select(conn, "SELECT g.chat_username FROM pick_member m JOIN pick_group g USING (gid) "
+                             "WHERE m.legacy_handle = ?", (handle,))
+    return (rows[0][0] or None) if rows else None
+
+
 def remove(work_dir, handle: str) -> bool:
     """删掉一个序号；真删了回 True，没有这个序号（或还没有库）回 False。"""
     path = picks_path(work_dir)

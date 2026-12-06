@@ -14,7 +14,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import stat
 import time
 from contextlib import ExitStack, contextmanager
@@ -74,9 +76,13 @@ def _account_root(account_dir) -> str:
     return root
 
 
-def _resolve_media_path(root: str, rel: str) -> str:
+def _validate_media_rel(rel: str):
     if not isinstance(rel, str) or not rel or "\0" in rel or ".." in rel.split(os.sep):
         raise ValueError("微信文件路径无效")
+
+
+def _resolve_media_path(root: str, rel: str) -> str:
+    _validate_media_rel(rel)
     path = os.path.realpath(os.path.join(root, rel))
     if not path.startswith(root + os.sep):
         raise ValueError("微信文件路径超出账号目录")
@@ -91,19 +97,7 @@ def resolve_media_path(account_dir, rel: str) -> str:
 
 
 @contextmanager
-def open_media_file(account_dir, rel: str, *, exclude_root_dirs=()):
-    """按目录描述符打开媒体；可排除账号根目录下的子目录及其链接别名。"""
-    root = _account_root(account_dir)
-    path = _resolve_media_path(root, rel)
-    *parents, name = os.path.relpath(path, root).split(os.sep)
-    if exclude_root_dirs:
-        original = os.path.relpath(os.path.join(root, rel), root).split(os.sep, 1)[0].casefold()
-        resolved = (parents[0] if parents else name).casefold()
-        for excluded in exclude_root_dirs:
-            target = os.path.realpath(os.path.join(root, excluded))
-            if (excluded.casefold() in (original, resolved)
-                    or path.startswith(target + os.sep)):
-                raise ValueError("微信文件位于排除的目录")
+def _open_media_dir(root, parents):
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with ExitStack() as stack:
         fd = os.open(root, dir_flags)
@@ -111,12 +105,129 @@ def open_media_file(account_dir, rel: str, *, exclude_root_dirs=()):
         for parent in parents:
             fd = os.open(parent, dir_flags, dir_fd=fd)
             stack.callback(os.close, fd)
-        file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        stack.callback(os.close, file_fd)
+        yield fd
+
+
+@contextmanager
+def _open_media_at(dir_fd, name):
+    file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    try:
         if not stat.S_ISREG(os.fstat(file_fd).st_mode):
             raise ValueError("微信文件不是普通文件")
         with os.fdopen(file_fd, "rb", closefd=False) as f:
             yield f
+    finally:
+        os.close(file_fd)
+
+
+def _check_media_root(root, original, path, exclude_root_dirs):
+    if not path.startswith(root + os.sep):
+        raise ValueError("微信文件路径超出账号目录")
+    original_top = os.path.relpath(original, root).split(os.sep, 1)[0].casefold()
+    resolved_top = os.path.relpath(path, root).split(os.sep, 1)[0].casefold()
+    for excluded in exclude_root_dirs:
+        target = os.path.realpath(os.path.join(root, excluded))
+        if (excluded.casefold() in (original_top, resolved_top)
+                or path == target or path.startswith(target + os.sep)):
+            raise ValueError("微信文件位于排除的目录")
+
+
+@contextmanager
+def open_media_file(account_dir, rel: str, *, exclude_root_dirs=()):
+    """按目录描述符打开媒体；可排除账号根目录下的子目录及其链接别名。"""
+    root = _account_root(account_dir)
+    path = _resolve_media_path(root, rel)
+    _check_media_root(root, os.path.join(root, rel), path, exclude_root_dirs)
+    *parents, name = os.path.relpath(path, root).split(os.sep)
+    with _open_media_dir(root, parents) as fd, _open_media_at(fd, name) as file:
+        yield file
+
+
+_MEDIA_HASH_LIMIT = 200 << 20
+
+
+def _media_md5(file):
+    before = os.fstat(file.fileno())
+    if before.st_size > _MEDIA_HASH_LIMIT:
+        return None
+    digest = hashlib.md5(usedforsecurity=False)
+    remaining = before.st_size
+    while remaining:
+        chunk = file.read(min(1 << 20, remaining))
+        if not chunk:
+            return None
+        digest.update(chunk)
+        remaining -= len(chunk)
+    after = os.fstat(file.fileno())
+    if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+        return None
+    file.seek(0)
+    return digest.hexdigest()
+
+
+@contextmanager
+def open_media_resolved(account_dir, rel: str, *, md5s=frozenset(), size=None, exclude_root_dirs=()):
+    """安全打开原文件或同目录的微信改名文件，返回 (file, 实际文件名)。"""
+    _validate_media_rel(rel)
+    root = _account_root(account_dir)
+    original_root = os.path.abspath(account_dir)
+    if os.path.isabs(rel) and rel.startswith(original_root + os.sep):
+        rel = os.path.relpath(rel, original_root)
+    original = os.path.join(root, rel)
+    exclude_root_dirs = tuple(exclude_root_dirs)
+    _check_media_root(root, original, os.path.realpath(original), exclude_root_dirs)
+    if not original.startswith(root + os.sep) or os.path.basename(original) in ("", "."):
+        raise ValueError("微信文件路径无效")
+
+    *parents, name = os.path.relpath(original, root).split(os.sep)
+    stem, ext = os.path.splitext(name)
+    variant = re.compile(re.escape(stem) + r"(?:\([0-9]+\))*" + re.escape(ext))
+    with _open_media_dir(root, parents) as fd, ExitStack() as selected:
+        with ExitStack() as exact:
+            try:
+                file = exact.enter_context(_open_media_at(fd, name))
+                matched = not md5s or _media_md5(file) in md5s
+            except (OSError, ValueError):
+                matched = False
+            if matched:
+                yield file, name
+                return
+
+        match = None
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                candidate = entry.name
+                if candidate == name:
+                    continue
+                if md5s:
+                    if os.path.splitext(candidate)[1].casefold() != ext.casefold():
+                        continue
+                elif not variant.fullmatch(candidate):
+                    continue
+                with ExitStack() as opening:
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        path = os.path.join(root, *parents, candidate)
+                        _check_media_root(root, path, path, exclude_root_dirs)
+                        file = opening.enter_context(_open_media_at(fd, candidate))
+                        digest = _media_md5(file) if md5s else None
+                        if md5s and digest not in md5s:
+                            continue
+                        if not md5s and size is not None and os.fstat(file.fileno()).st_size != size:
+                            continue
+                    except (OSError, ValueError):
+                        continue
+                    if match is not None:
+                        if md5s and digest == match[2]:
+                            continue
+                        raise ValueError("微信文件有多个匹配，无法确认")
+                    selected.enter_context(opening.pop_all())
+                    match = file, candidate, digest
+        if match is None:
+            raise ValueError("找不到匹配的微信文件")
+        yield match[0], match[1]
 
 
 def _discover(db_storage: str) -> list[str]:

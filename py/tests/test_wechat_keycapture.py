@@ -123,6 +123,32 @@ def test_compile_hook_编译失败时ok为假(tmp_path, monkeypatch):
 # 3. prepare_app：只碰副本，不碰原装
 # ---------------------------------------------------------------------------
 
+def test_inject_entitlements_剥掉受限项保留注入项和非受限项():
+    import plistlib
+    orig = plistlib.dumps({
+        "application-identifier": "TEAM.com.tencent.xinWeChat",
+        "com.apple.developer.team-identifier": "TEAM",
+        "com.apple.developer.associated-domains": ["x"],
+        "keychain-access-groups": ["TEAM.com.tencent.xinWeChat"],
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.application-groups": ["group.com.tencent.xinWeChat"],
+        "com.apple.security.network.client": True,
+        "com.apple.security.files.user-selected.read-write": True,
+    })
+    out = plistlib.loads(keycapture._inject_entitlements(orig))
+    # 受限/绑描述文件/沙盒项必须剥掉——否则 ad-hoc 签名被 AMFI 判无效，启动即 SIGKILL
+    for k in ("application-identifier", "com.apple.developer.team-identifier",
+              "com.apple.developer.associated-domains", "keychain-access-groups",
+              "com.apple.security.app-sandbox", "com.apple.security.application-groups"):
+        assert k not in out, f"{k} 应被剥掉"
+    # 注入的两条必须在
+    assert out["com.apple.security.cs.disable-library-validation"] is True
+    assert out["com.apple.security.cs.allow-dyld-environment-variables"] is True
+    # 非受限能力保留，登录/解库照常
+    assert out["com.apple.security.network.client"] is True
+    assert out["com.apple.security.files.user-selected.read-write"] is True
+
+
 def test_prepare_app_原装不存在时报清楚的错(tmp_path):
     result = keycapture.prepare_app(tmp_path, source_app=tmp_path / "NoSuchApp.app")
     assert result.ok is False

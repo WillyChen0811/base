@@ -6,6 +6,7 @@
 - `archive`：归档（消息去重追加、会话/联系人/群成员最新覆盖、media 库原样搬新增行）
 - `query`：`chats` / `messages` / `search`
 - `picks`：账号级短序号清单（w1、w2… 引用会话 / 消息 / 文件，picks.sqlite）
+- `dat`：识别并解密微信图片 .dat
 - `sync(...)`：一轮完整流程；`find_accounts(...)`：列账号目录
 
 需要 `pip install "pybase[wechat]"`（cryptography）。全程只读微信目录，绝不写入。
@@ -29,6 +30,7 @@ _LAZY = {
     "StepResult": "keycapture",
     "save_key": "keychain", "load_key": "keychain", "delete_key": "keychain",
     "KeychainError": "keychain",
+    "decrypt_dat": "dat",
 }
 
 
@@ -36,7 +38,7 @@ def __getattr__(name: str):
     import importlib
     if name in _LAZY:
         return getattr(importlib.import_module("." + _LAZY[name], __name__), name)
-    if name in ("sqlcipher", "mirror", "archive", "query", "keycapture", "keychain", "picks"):
+    if name in ("sqlcipher", "mirror", "archive", "query", "keycapture", "keychain", "picks", "dat"):
         return importlib.import_module("." + name, __name__)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

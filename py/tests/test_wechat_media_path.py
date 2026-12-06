@@ -24,6 +24,22 @@ def test_resolve_and_open_media_path(account):
         assert file.read() == b"report"
 
 
+def test_open_media_excludes_db_directory_and_aliases(account):
+    root, media = account
+    db_dir = root / "db_storage"
+    db_dir.mkdir()
+    db = db_dir / "message.db"
+    db.write_bytes(b"private")
+    (root / "alias").symlink_to(db)
+    (db_dir / "alias-out").symlink_to(media)
+    for path in ("alias", "db_storage/alias-out", str(db)):
+        with pytest.raises(ValueError):
+            with open_media_file(root, path, exclude_root_dirs=("db_storage",)):
+                pytest.fail("opened an excluded file")
+    with open_media_file(root, str(media), exclude_root_dirs=("db_storage",)) as file:
+        assert file.read() == b"report"
+
+
 def test_resolve_rejects_traversal(account):
     root, _ = account
     (root.parent / "outside").write_bytes(b"private")

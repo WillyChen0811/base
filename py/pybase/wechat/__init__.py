@@ -89,11 +89,19 @@ def resolve_media_path(account_dir, rel: str) -> str:
 
 
 @contextmanager
-def open_media_file(account_dir, rel: str):
-    """校验后按目录描述符打开，防止校验与打开之间被换成软链。"""
+def open_media_file(account_dir, rel: str, *, exclude_root_dirs=()):
+    """按目录描述符打开媒体；可排除账号根目录下的子目录及其链接别名。"""
     root = _account_root(account_dir)
     path = _resolve_media_path(root, rel)
     *parents, name = os.path.relpath(path, root).split(os.sep)
+    if exclude_root_dirs:
+        original = os.path.relpath(os.path.join(root, rel), root).split(os.sep, 1)[0].casefold()
+        resolved = (parents[0] if parents else name).casefold()
+        for excluded in exclude_root_dirs:
+            target = os.path.realpath(os.path.join(root, excluded))
+            if (excluded.casefold() in (original, resolved)
+                    or path.startswith(target + os.sep)):
+                raise ValueError("微信文件位于排除的目录")
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with ExitStack() as stack:
         fd = os.open(root, dir_flags)

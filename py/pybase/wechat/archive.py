@@ -15,7 +15,6 @@ import re
 import sqlite3
 import time
 from html import unescape
-from xml.etree import ElementTree
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
@@ -204,24 +203,25 @@ def split_group_sender(body: str, mapped: str) -> tuple[str, str]:
 
 
 def file_metadata(body: str) -> dict[str, str | int | None]:
-    """从文件消息读取 appmsg 级 MD5 及附件大小、扩展名。"""
-    meta = {"md5": None, "size": None, "ext": None}
-    _, xml = split_group_sender((body or "").lstrip(), "")
-    try:
-        root = ElementTree.fromstring(xml.lstrip("\ufeff").lstrip())
-    except ElementTree.ParseError:
-        return meta
-    appmsg = root if root.tag == "appmsg" else root.find("appmsg")
-    if appmsg is None:
-        return meta
-    md5 = appmsg.findtext("md5", "").strip()
+    """从文件消息读取 appmsg 级 MD5 及附件大小、扩展名。
+
+    用本模块现有的正则 _tag 取字段，不引 XML 解析器——消息体是联系人可控的半可信内容，
+    xml.etree 对实体膨胀（billion laughs）不安全。md5 取 appmsg 的直接子节点：先把 <appattach>
+    整块剔掉再找 <md5>，这样 appattach 里的 emoticonmd5 或诱饵 md5 不会被误取；totallen /
+    fileext 从 appattach 块内取。"""
+    body = body or ""
+    meta: dict[str, str | int | None] = {"md5": None, "size": None, "ext": None}
+    attach = re.search(r"<appattach>.*?</appattach>", body, re.S)
+    attach_body = attach.group(0) if attach else ""
+    outside = body.replace(attach_body, "", 1) if attach_body else body
+    md5 = (_tag(outside, "md5") or "").strip()
     if re.fullmatch(r"[0-9a-fA-F]{32}", md5):
         meta["md5"] = md5.lower()
     try:
-        meta["size"] = int(appmsg.findtext("appattach/totallen", ""))
+        meta["size"] = int((_tag(attach_body, "totallen") or "").strip())
     except ValueError:
         pass
-    meta["ext"] = appmsg.findtext("appattach/fileext", "").strip() or None
+    meta["ext"] = (_tag(attach_body, "fileext") or "").strip() or None
     return meta
 
 

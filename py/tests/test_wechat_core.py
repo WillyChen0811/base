@@ -726,3 +726,27 @@ def test_perf_50mb(tmp_path):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "wechat-report.txt"), "a", encoding="utf-8") as f:
             f.write(line + "\n")
+
+
+def test_name2id_map_handles_username_and_user_name():
+    """Name2Id/name2id 两种表名 + username/user_name 两种列名都要能映射 rowid→username
+    （消息库 4.x 是 Name2Id.user_name，联系人库是 name2id.username）。"""
+    import sqlite3
+
+    from pybase.wechat import archive
+
+    for ddl, table, col in [
+        ("CREATE TABLE Name2Id(user_name TEXT PRIMARY KEY, is_session INTEGER)", "Name2Id", "user_name"),
+        ("CREATE TABLE name2id(username TEXT PRIMARY KEY, is_session INTEGER)", "name2id", "username"),
+    ]:
+        c = sqlite3.connect(":memory:")
+        c.execute(ddl)
+        c.execute(f'INSERT INTO "{table}"("{col}", is_session) VALUES(?, 0)', ("wxid_x",))
+        c.execute(f'INSERT INTO "{table}"("{col}", is_session) VALUES(?, 0)', ("wxid_y",))
+        assert archive._name2id_map(c) == {1: "wxid_x", 2: "wxid_y"}
+        c.close()
+
+    # 没有 name2id 表 → 空映射，不报错
+    empty = sqlite3.connect(":memory:")
+    assert archive._name2id_map(empty) == {}
+    empty.close()

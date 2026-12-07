@@ -249,6 +249,21 @@ def _q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _name2id_map(conn) -> dict:
+    """rowid → username。表名可能是 name2id 或 Name2Id，用户名列可能是 username 或 user_name
+    （消息库是 Name2Id.user_name，联系人库是 name2id.username），都按真实 schema 识别，别写死
+    —— 写死哪个都会在另一种库上 no such column 整库归档失败。"""
+    table = next((r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                  if r[0].lower() == "name2id"), None)
+    if table is None:
+        return {}
+    col = next((c for c in _cols(conn, table) if c.lower() in ("username", "user_name")), None)
+    if col is None:
+        return {}
+    return {i: u for i, u in conn.execute(f"SELECT rowid, {_q(col)} FROM {_q(table)}")
+            if isinstance(u, str)}
+
+
 def _display(remark, nick, alias, username) -> str:
     for v in (remark, nick, alias):
         if isinstance(v, str) and v:
@@ -350,11 +365,7 @@ class Archive:
         rooms = {}
         if "chat_room" in tables and {"id", "username"} <= set(_cols(s, "chat_room")):
             rooms = {i: u for i, u in s.execute("SELECT id, username FROM chat_room") if isinstance(u, str)}
-        n2i = {}
-        for t in ("name2id", "Name2Id"):
-            if t in tables:
-                n2i = {i: u for i, u in s.execute(f"SELECT rowid, username FROM {t}") if isinstance(u, str)}
-                break
+        n2i = _name2id_map(s)
         by_room: dict[str, set] = {}
         for rid, mid in s.execute("SELECT room_id, member_id FROM chatroom_member"):
             room = rooms.get(rid) or idmap.get(rid)
@@ -418,13 +429,7 @@ class Archive:
         added = skipped = unresolved = 0
         try:
             self._begin_source(src, salt)
-            id2user = {}
-            n2i_tables = {r[0] for r in s.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            for t in ("name2id", "Name2Id"):      # 真机(4.2.0)是小写 name2id，列是 username（不是 user_name）
-                if t in n2i_tables:
-                    id2user = {i: u for i, u in s.execute(f"SELECT rowid, username FROM {t}")
-                               if isinstance(u, str)}
-                    break
+            id2user = _name2id_map(s)
             md5map = {hashlib.md5(u.encode()).hexdigest(): u
                       for u in (self.known_usernames() | set(id2user.values()))}
             tables = [r[0] for r in s.execute(

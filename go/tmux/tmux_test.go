@@ -159,6 +159,53 @@ func TestNewCommand(t *testing.T) {
 	}
 }
 
+func TestNewCommandOpts(t *testing.T) {
+	tests := []struct {
+		label      string
+		name       string
+		dir, start string
+		want       string
+		err        bool
+	}{
+		{"全空与 NewCommand 一致", "ab", "", "", "tmux -u new-session -d -s 'ab'", false},
+		{"start=claude", "ab", "", "claude", "tmux -u new-session -d -s 'ab' && tmux -u send-keys -t '=ab:' 'claude' Enter", false},
+		{"start=codex", "ab", "", "codex", "tmux -u new-session -d -s 'ab' && tmux -u send-keys -t '=ab:' 'codex' Enter", false},
+		{"dir=~", "ab", "~", "", `tmux -u new-session -d -s 'ab' -c "$HOME"`, false},
+		{"dir=~/work", "ab", "~/work", "", `tmux -u new-session -d -s 'ab' -c "$HOME"/'work'`, false},
+		{"dir=~/子目录 目录", "ab", "~/子目录 目录", "", `tmux -u new-session -d -s 'ab' -c "$HOME"/'子目录 目录'`, false},
+		{"dir 含单引号", "ab", "~/a'b", "", `tmux -u new-session -d -s 'ab' -c "$HOME"/'a'\''b'`, false},
+		{"dir 绝对路径含空格", "ab", "/tmp/my dir", "", `tmux -u new-session -d -s 'ab' -c '/tmp/my dir'`, false},
+		{"dir+start", "ab", "~/work", "claude", `tmux -u new-session -d -s 'ab' -c "$HOME"/'work' && tmux -u send-keys -t '=ab:' 'claude' Enter`, false},
+		{"dir 换行", "ab", "a\nb", "", "", true},
+		{"dir 含 NUL", "ab", "a\x00b", "", "", true},
+		{"dir 含 ESC", "ab", "a\x1bb", "", "", true},
+		{"dir 超长", "ab", strings.Repeat("d", 1025), "", "", true},
+		{"start 非法", "ab", "", "bash", "", true},
+		{"start 大小写", "ab", "", "Claude", "", true},
+		{"name 非法", "-x", "", "", "", true},
+	}
+	for _, tt := range tests {
+		got, err := NewCommandOpts(tt.name, tt.dir, tt.start)
+		if tt.err && err == nil {
+			t.Errorf("%s: NewCommandOpts(%q, %q, %q) 期望报错但没有", tt.label, tt.name, tt.dir, tt.start)
+		}
+		if !tt.err && err != nil {
+			t.Errorf("%s: NewCommandOpts(%q, %q, %q) 期望通过但报错: %v", tt.label, tt.name, tt.dir, tt.start, err)
+		}
+		if !tt.err && got != tt.want {
+			t.Errorf("%s: NewCommandOpts(%q, %q, %q) =\n%q\n期望\n%q", tt.label, tt.name, tt.dir, tt.start, got, tt.want)
+		}
+	}
+}
+
+func TestNewCommandEqualsNewCommandOpts(t *testing.T) {
+	a, errA := NewCommand("中文名")
+	b, errB := NewCommandOpts("中文名", "", "")
+	if errA != nil || errB != nil || a != b {
+		t.Errorf("NewCommand 应与 NewCommandOpts(name, \"\", \"\") 输出一致: %q vs %q (%v, %v)", a, b, errA, errB)
+	}
+}
+
 func TestAttachCommand(t *testing.T) {
 	tests := []struct {
 		name  string

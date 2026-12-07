@@ -132,10 +132,11 @@ func newFixtureOpts(t *testing.T, mutate func(cfg map[string]any), opts sshtest.
 }
 
 type started struct {
-	HTTP  string            `json:"http"`
-	Token string            `json:"token"`
-	Socks map[string]string `json:"socks"`
-	Proxy *proxyStatus      `json:"proxy"`
+	HTTP     string            `json:"http"`
+	Token    string            `json:"token"`
+	Socks    map[string]string `json:"socks"`
+	Proxy    *proxyStatus      `json:"proxy"`
+	Features []string          `json:"features"`
 }
 
 // run 启动助手，返回启动信息、关掉 stdin 的函数、Run 的返回值通道

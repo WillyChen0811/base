@@ -88,10 +88,53 @@ func ListCommand() string {
 
 // NewCommand 返回创建新会话的命令：tmux new-session -d -s '名'
 func NewCommand(name string) (string, error) {
+	return NewCommandOpts(name, "", "")
+}
+
+// validNewDir 校验"新建会话"的工作目录：不含控制字符（< 0x20 和 0x7f），长度 ≤ 1024 字节。
+func validNewDir(dir string) error {
+	if len([]byte(dir)) > 1024 {
+		return fmt.Errorf("工作目录不能超过 1024 字节（当前 %d）", len([]byte(dir)))
+	}
+	for i, r := range dir {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("工作目录包含控制字符 U+%04X 在第 %d 位", r, i+1)
+		}
+	}
+	return nil
+}
+
+// NewCommandOpts 返回新建会话的完整命令，可带工作目录和启动程序：
+//   - dir：工作目录。空 = 不加 -c；"~" 和 "~/…" 展开成远端的 $HOME；其余原样传给 tmux 的 -c。
+//   - start：只认 "claude" 和 "codex"。新建后先用默认 shell 起会话，再 send-keys 这个程序，
+//     程序退出后会话还在，不会无声消失。
+func NewCommandOpts(name, dir, start string) (string, error) {
 	if err := ValidNewName(name); err != nil {
 		return "", err
 	}
-	return "tmux -u new-session -d -s " + Quote(name), nil
+	if dir != "" {
+		if err := validNewDir(dir); err != nil {
+			return "", err
+		}
+	}
+	switch start {
+	case "", "claude", "codex":
+	default:
+		return "", fmt.Errorf("启动程序只能是 claude 或 codex（当前 %q）", start)
+	}
+	cmd := "tmux -u new-session -d -s " + Quote(name)
+	switch {
+	case dir == "~":
+		cmd += " -c \"$HOME\""
+	case strings.HasPrefix(dir, "~/"):
+		cmd += " -c \"$HOME\"/" + Quote(dir[2:])
+	case dir != "":
+		cmd += " -c " + Quote(dir)
+	}
+	if start != "" {
+		cmd += " && tmux -u send-keys -t " + Quote("="+name+":") + " " + Quote(start) + " Enter"
+	}
+	return cmd, nil
 }
 
 // AttachCommand 返回附加会话的命令：tmux attach-session -t '=名'

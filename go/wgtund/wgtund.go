@@ -533,7 +533,9 @@ func Run(ctx context.Context, dir string, stdin io.Reader, stdout io.Writer) (er
 			return
 		}
 		name := r.URL.Query().Get("name")
-		cmd, err := tmux.NewCommand(name) // 内含 ValidNewName
+		dir := r.URL.Query().Get("dir")                   // 可空：工作目录
+		start := r.URL.Query().Get("start")               // 可空：claude / codex
+		cmd, err := tmux.NewCommandOpts(name, dir, start) // 内含 ValidNewName
 		if err != nil {
 			errJSON(w, http.StatusBadRequest, err.Error())
 			return
@@ -674,8 +676,9 @@ func Run(ctx context.Context, dir string, stdin io.Reader, stdout io.Writer) (er
 	go func() { served <- srv.Serve(ln) }()
 	closers = append(closers, srv)
 
-	// features：调用方据此判断这个 wgtund 有没有某项能力（老版没有这个字段）。host_code：代理口认主机代号（proxy_host.go）
-	infoMap := map[string]any{"http": ln.Addr().String(), "token": token, "socks": socksAddrs, "features": []string{"host_code"}}
+	// features：调用方据此判断这个 wgtund 有没有某项能力（老版没有这个字段）。
+	// host_code：代理口认主机代号（proxy_host.go）；session_start：/sessions/new 支持 dir 和 start 参数。
+	infoMap := map[string]any{"http": ln.Addr().String(), "token": token, "socks": socksAddrs, "features": []string{"host_code", "session_start"}}
 	if proxy != nil {
 		infoMap["proxy"] = proxy.status()
 	}

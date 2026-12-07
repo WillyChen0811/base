@@ -23,6 +23,7 @@ type fakeTmux struct {
 	mu       sync.Mutex
 	sessions map[string]*fakeSess
 	nextTS   int64
+	sendKeys []string // 新建命令里 && 后面 send-keys 的部分（去掉首尾），供断言
 }
 
 type fakeSess struct {
@@ -78,9 +79,29 @@ func (f *fakeTmux) exec(cmd string) (stdout, stderr string, code int) {
 		return b.String(), "", 0
 
 	case strings.HasPrefix(cmd, "tmux -u new-session -d -s "):
-		name, ok := argAfter(cmd, "-s")
-		if !ok {
+		const pre = "tmux -u new-session -d -s "
+		rest := cmd[len(pre):]
+		// 名字经 Quote 且 ValidNewName 保证不含单引号，直接取到下一个 ' 为止
+		if !strings.HasPrefix(rest, "'") {
 			return "", "fake tmux: 命令解析失败", 1
+		}
+		end := strings.Index(rest[1:], "'")
+		if end < 0 {
+			return "", "fake tmux: 命令解析失败", 1
+		}
+		name, tail := rest[1:1+end], strings.TrimPrefix(rest[2+end:], " ")
+		// tail 可为 "" 或 "-c 目录"；带 start 时后面接 " && tmux -u send-keys -t … Enter"
+		if i := strings.Index(tail, " && "); i >= 0 {
+			const skp = "tmux -u send-keys -t "
+			sk := tail[i+len(" && "):]
+			if !strings.HasPrefix(sk, skp) || !strings.HasSuffix(sk, " Enter") {
+				return "", "fake tmux: 不支持的命令 " + cmd, 127
+			}
+			f.sendKeys = append(f.sendKeys, sk[len(skp):len(sk)-len(" Enter")])
+			tail = tail[:i]
+		}
+		if tail != "" && !strings.HasPrefix(tail, "-c ") {
+			return "", "fake tmux: 不支持的命令 " + cmd, 127
 		}
 		if _, dup := f.sessions[name]; dup {
 			return "", "duplicate session: " + name, 1
@@ -277,6 +298,109 @@ func TestSessionsNewBadInput(t *testing.T) {
 	}
 	if resp, _ := call(t, st, "POST", "/sessions?host=ubuntu"); resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /sessions 应 405，得到 %d", resp.StatusCode)
+	}
+}
+
+func TestSessionsNewWithDirAndStart(t *testing.T) {
+	f := newFakeTmux()
+	fx := newFixtureExec(t, nil, f.exec)
+	st, _, _ := run(t, fx.dir)
+
+	// 带 dir + start 新建
+	q := url.Values{"host": []string{"ubuntu"}, "name": []string{"alpha"},
+		"dir": []string{"~/work"}, "start": []string{"claude"}}
+	resp, b := call(t, st, "POST", "/sessions/new?"+q.Encode())
+	if resp.StatusCode != 200 {
+		t.Fatalf("带 dir+start 新建应 200，得到 %d: %s", resp.StatusCode, b)
+	}
+	var out struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || out.Name != "alpha" {
+		t.Fatalf("返回应是 {\"name\":\"alpha\"}，得到 %q（%v）", b, err)
+	}
+	// 会话建出来了
+	if list := listSessions(t, st); len(list) != 1 || list[0].Name != "alpha" {
+		t.Errorf("新建后应只剩 alpha: %+v", list)
+	}
+	// 远端收到的命令字符串正确
+	wantCmd := "tmux -u new-session -d -s 'alpha' -c \"$HOME\"/'work' && tmux -u send-keys -t '=alpha:' 'claude' Enter"
+	found := false
+	for _, c := range fx.ssh.Commands() {
+		if c == "exec:"+wantCmd {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("远端应收到 %q，实际 %v", wantCmd, fx.ssh.Commands())
+	}
+	// send-keys 部分被假 tmux 记录下来
+	f.mu.Lock()
+	sk := append([]string{}, f.sendKeys...)
+	f.mu.Unlock()
+	if len(sk) != 1 || sk[0] != "'=alpha:' 'claude'" {
+		t.Errorf("sendKeys = %q，期望 [\"'=alpha:' 'claude'\"]", sk)
+	}
+
+	// start 非法 → 400，且不建会话
+	q.Set("start", "bash")
+	if resp, b := call(t, st, "POST", "/sessions/new?"+q.Encode()); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("start=bash 应 400，得到 %d: %s", resp.StatusCode, b)
+	}
+	if list := listSessions(t, st); len(list) != 1 {
+		t.Errorf("非法 start 不应建会话: %+v", list)
+	}
+	// dir 含控制字符 → 400
+	q.Set("start", "")
+	q.Set("dir", "a\nb")
+	if resp, b := call(t, st, "POST", "/sessions/new?"+q.Encode()); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("非法 dir 应 400，得到 %d: %s", resp.StatusCode, b)
+	}
+}
+
+func TestSessionsNewPlainUnchanged(t *testing.T) {
+	f := newFakeTmux()
+	fx := newFixtureExec(t, nil, f.exec)
+	st, _, _ := run(t, fx.dir)
+
+	// 不带 dir/start 的老路径：命令与旧版完全一样
+	if resp := newSession(t, st, "alpha"); resp.StatusCode != 200 {
+		t.Fatalf("老路径新建应 200，得到 %d", resp.StatusCode)
+	}
+	wantCmd := "tmux -u new-session -d -s 'alpha'"
+	found := false
+	for _, c := range fx.ssh.Commands() {
+		if c == "exec:"+wantCmd {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("远端应收到 %q，实际 %v", wantCmd, fx.ssh.Commands())
+	}
+	f.mu.Lock()
+	sk := len(f.sendKeys)
+	f.mu.Unlock()
+	if sk != 0 {
+		t.Errorf("老路径不应有 send-keys，实际 %d 条", sk)
+	}
+}
+
+func TestStartupFeatures(t *testing.T) {
+	f := newFakeTmux()
+	fx := newFixtureExec(t, nil, f.exec)
+	st, _, _ := run(t, fx.dir)
+	has := func(feat string) bool {
+		for _, g := range st.Features {
+			if g == feat {
+				return true
+			}
+		}
+		return false
+	}
+	for _, feat := range []string{"host_code", "session_start"} {
+		if !has(feat) {
+			t.Errorf("启动信息 features 应包含 %q，实际 %v", feat, st.Features)
+		}
 	}
 }
 

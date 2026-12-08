@@ -12,6 +12,7 @@
 `disconnect()` / `_cache` / `_kw` / `_ensured_dirs` / `_encrypted`。
 """
 
+import errno
 import logging
 import os
 import tempfile
@@ -19,6 +20,7 @@ from datetime import datetime
 from typing import Callable, Dict, Optional
 
 from .._vendor import smbclient
+from .._vendor.smbclient import path as smbpath
 # _set_basic_information：一次设全文件时间（创建/访问/修改），utime 只能设访问/修改
 from .._vendor.smbclient._os import _set_basic_information
 
@@ -32,6 +34,10 @@ from .common import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class _ProjectTargetMissing(FileNotFoundError):
+    pass
 
 
 class UploadMixin:
@@ -61,6 +67,42 @@ class UploadMixin:
 
         return True
 
+    def mkdir_exclusive(self, path: str) -> bool:
+        """创建一级目录，仅在这次建成时返回 True。"""
+        self._ensure_connection()
+        try:
+            smbclient.mkdir(self._unc(path), **self._kw)
+        except OSError as exc:
+            if exc.errno == errno.EEXIST:
+                return False
+            raise
+        self._ensured_dirs.add(path)
+        return True
+
+    def _ensure_project_parent(self, project_root: str, remote_dir: str) -> None:
+        if project_root and not smbpath.isdir(self._unc(project_root), **self._kw):
+            raise _ProjectTargetMissing(f"传档目标已不存在：{project_root}")
+        if remote_dir == project_root:
+            return
+        prefix = project_root
+        for part in remote_dir[len(project_root):].strip("/").split("/"):
+            prefix = f"{prefix}/{part}" if prefix else part
+            if prefix not in self._ensured_dirs:
+                self.mkdir_exclusive(prefix)
+                self._ensured_dirs.add(prefix)
+
+    def upload_to_project(self, local_path, remote_path, *, project_root,
+                          replace_existing=True, **kwargs):
+        """上传到现有项目，允许建立项目内子目录。"""
+        root = project_root.strip("/")
+        path = remote_path.strip("/")
+        if (root and not path.startswith(root + "/")) or any(
+            part in ("", ".", "..") for part in path.split("/")
+        ):
+            raise ValueError(f"上传路径不在目标项目内：{remote_path}")
+        return self.upload_file(local_path, path, _project_root=root,
+                                _replace_existing=replace_existing, **kwargs)
+
     # ---------- 上传 ----------
 
     def upload_file(
@@ -72,6 +114,9 @@ class UploadMixin:
         mtime_ns: Optional[int] = None,
         atime_ns: Optional[int] = None,
         birthtime: Optional[float] = None,
+        *,
+        _project_root: Optional[str] = None,
+        _replace_existing: bool = True,
     ) -> Dict:
         """上传本地文件到 SMB（原子写入、大小校验、重试重连、保留修改时间）
 
@@ -118,7 +163,9 @@ class UploadMixin:
             try:
                 self._ensure_connection()
 
-                if remote_dir:
+                if _project_root is not None:
+                    self._ensure_project_parent(_project_root, remote_dir)
+                elif remote_dir:
                     self.mkdir(remote_dir)
 
                 # 写入临时文件并按块上报进度
@@ -147,7 +194,8 @@ class UploadMixin:
                     )
 
                 # 原子替换（覆盖已存在目标）
-                smbclient.replace(tmp_unc, target_unc, **self._kw)
+                rename = smbclient.replace if _replace_existing else smbclient.rename
+                rename(tmp_unc, target_unc, **self._kw)
 
                 # 完整复制源文件时间信息（创建/访问/修改），像 Windows 复制那样保留。
                 # 用 _set_basic_information 一次设全（utime 只能设访问/修改，无法设创建时间）；
@@ -185,6 +233,10 @@ class UploadMixin:
                 # 清理残留临时文件，并强制下次重连
                 self._safe_delete(tmp_unc)
                 self.disconnect()
+                if isinstance(e, _ProjectTargetMissing) or (
+                    not _replace_existing and isinstance(e, OSError) and e.errno == errno.EEXIST
+                ):
+                    return {"success": False, "size": 0, "conflict": True, "message": str(e)}
 
                 # 服务端嫌临时名不合法（多为原名已顶满长度上限、追加后缀后溢出）：
                 # 换用更短的候选名重试。不算一次失败重试——重试次数是留给网络抖动的，

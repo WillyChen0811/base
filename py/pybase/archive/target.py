@@ -7,6 +7,7 @@ from .lookup import PolicyName
 from .models import PLACES, Candidate, LookupResult, TargetDecision, norm_path, root_for
 
 PRESET_UNREADABLE = "这次读不到登记的传档目录在不在，没法定传档目标，请稍后再试"
+_PLACE_LABELS = {"working": "公共在办", "working_personal": "个人在办", "vault": "存档"}
 
 
 def folder_name(code: str, short_name: str) -> str:
@@ -75,17 +76,21 @@ def decide_target(lookup: LookupResult, *, policy: PolicyName, preset: Mapping |
     sure = {place: tuple(c for c in group if _sure(c)) for place, group in groups.items()}
     compare_ids = tuple(c.id for place in PLACES[:2] for c in sure[place]) if all(sure[p] for p in PLACES[:2]) else ()
     warnings = lookup.warnings
-    missing_places = set(PLACES) - {root.place for root in lookup.roots}
+    configured_places = {root.place for root in lookup.roots}
+    missing_places = [_PLACE_LABELS[place] for place in PLACES if place not in configured_places]
     if missing_places:
-        warnings += ("公、个、档的根目录配置不全，请检查传档设置",)
-    incomplete = missing_places or any(
-        not (check and check.listing in ("checked", "empty") and check.deeper_covered and not check.truncated)
-        for check in (lookup.root_checks.get(root.id) for root in lookup.roots)
+        warnings += (f"未配置{'、'.join(missing_places)}根目录，按无项目处理",)
+    checks = [(root, lookup.root_checks.get(root.id)) for root in lookup.roots]
+    unread_root = any(check is None or check.listing not in ("checked", "empty") for _, check in checks)
+    index_warnings = tuple(
+        f"{root.path} 的索引覆盖不完整，请先刷新索引"
+        for root, check in checks if check and (not check.deeper_covered or check.truncated)
     )
+    warnings = tuple(dict.fromkeys((*warnings, *index_warnings)))
     fields = dict(candidates_by_place=groups, warnings=warnings, compare_ids=compare_ids)
     if any(len(group) > 1 for group in groups.values()) or any(
         not _sure(c) for group in groups.values() for c in group
-    ) or incomplete:
+    ) or unread_root:
         writable = sure["working"] or sure["working_personal"]
         if writable:
             return TargetDecision("choose", "传档位置有多个候选或尚未核实完，请人工确认目标", **fields)
@@ -103,6 +108,10 @@ def decide_target(lookup: LookupResult, *, policy: PolicyName, preset: Mapping |
 
     place = "working_personal" if vault else "working"
     roots = tuple(root for root in lookup.roots if root.place == place)
+    if not roots:
+        return TargetDecision("blocked", f"请先配置{_PLACE_LABELS[place]}根目录，再新建项目", **fields)
+    if index_warnings:
+        return TargetDecision("blocked", "索引覆盖不完整，请先刷新索引，再确认是否需要新建", **fields)
     if len(roots) > 1:
         return TargetDecision("choose", "请选一个根目录新建项目", create_roots=roots, **fields)
     return TargetDecision("create", "在个人在办新建" if vault else "在公共在办新建", create_roots=roots, **fields)

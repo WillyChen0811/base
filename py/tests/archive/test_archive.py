@@ -133,17 +133,57 @@ def test_multiple_candidates_keep_both_sides_of_fork():
     assert result.candidates_by_place == lookup.candidates_by_place
 
 
-def test_cold_truncated_and_unconfigured_roots_block_creation():
-    roots = (replace(PUBLIC, scan_depth=2), PERSONAL, VAULT)
-    cold = lookup_project(CODES, roots, MemoryDirectoryCache(), FakeSMB(), policy="three_place")
-    assert decide_target(cold, policy="three_place").action == "blocked"
-    assert any("刷新索引" in warning for warning in cold.warnings)
+@pytest.mark.parametrize("truncated", [False, True])
+@pytest.mark.parametrize(("present", "action"), [
+    ((), "blocked"), ((PUBLIC,), "sync"), ((PERSONAL,), "sync"), ((PUBLIC, PERSONAL), "fork"),
+])
+def test_incomplete_index_blocks_creation_only(truncated, present, action):
+    roots = (replace(PUBLIC, scan_depth=1 if truncated else 2), PERSONAL, VAULT)
+    cache = cache_with(CacheRead(truncated_roots=frozenset({"public"}) if truncated else frozenset()), roots)
+    smb = FakeSMB(listings={root.path: [f"{NEW} 项目"] for root in present})
+    lookup = lookup_project(CODES, roots, cache, smb, policy="three_place")
+    result = decide_target(lookup, policy="three_place")
 
-    truncated = cache_with(CacheRead(truncated_roots=frozenset({"vault"})))
-    result = lookup_project(CODES, ROOTS, truncated, FakeSMB(), policy="three_place")
-    assert decide_target(result, policy="three_place").action == "blocked"
-    result = lookup_project(CODES, ROOTS[:-1], MemoryDirectoryCache(), FakeSMB(), policy="three_place")
-    assert decide_target(result, policy="three_place").action == "blocked"
+    assert result.action == action
+    assert sum("刷新索引" in warning for warning in result.warnings) == 1
+    if present:
+        assert result.target_id == f"{present[-1].path}/{NEW} 项目"
+    else:
+        assert "刷新索引" in result.reason
+        assert not result.create_roots
+
+
+@pytest.mark.parametrize(("missing", "present", "action", "label"), [
+    (PERSONAL, (), "create", "个人在办"),
+    (VAULT, (), "create", "存档"),
+    (PERSONAL, (PUBLIC, VAULT), "sync", "个人在办"),
+    (VAULT, (PERSONAL,), "sync", "存档"),
+    (PERSONAL, (VAULT,), "blocked", "个人在办"),
+    (PUBLIC, (), "blocked", "公共在办"),
+])
+def test_unconfigured_root_blocks_only_when_needed_for_creation(missing, present, action, label):
+    roots = tuple(root for root in ROOTS if root != missing)
+    smb = FakeSMB(listings={root.path: [f"{NEW} 项目"] for root in present})
+    lookup = lookup_project(CODES, roots, MemoryDirectoryCache(), smb, policy="three_place")
+    result = decide_target(lookup, policy="three_place")
+
+    assert result.action == action
+    assert result.warnings == (f"未配置{label}根目录，按无项目处理",)
+    if action == "blocked":
+        assert f"先配置{label}根目录" in result.reason
+        assert not result.create_roots
+    elif action == "create":
+        assert result.create_roots == (PUBLIC,)
+    else:
+        assert result.target_id == f"{present[0].path}/{NEW} 项目"
+
+
+def test_unreadable_root_still_requires_target_confirmation():
+    smb = FakeSMB(listings={PUBLIC.path: [f"{NEW} 项目"], PERSONAL.path: PermissionError("无权限")})
+    lookup = lookup_project(CODES, ROOTS, MemoryDirectoryCache(), smb, policy="three_place")
+    result = decide_target(lookup, policy="three_place")
+    assert result.action == "choose"
+    assert result.target_id is None
 
 
 def test_multiple_public_roots_offer_root_selection():

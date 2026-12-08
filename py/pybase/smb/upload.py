@@ -40,6 +40,10 @@ class _ProjectTargetMissing(FileNotFoundError):
     pass
 
 
+class _RemoteChanged(OSError):
+    """覆盖前核对：目标文件已经不是调用方确认过的那一版。"""
+
+
 class UploadMixin:
     """建目录、上传、重命名。"""
 
@@ -103,6 +107,21 @@ class UploadMixin:
         return self.upload_file(local_path, path, _project_root=root,
                                 _replace_existing=replace_existing, **kwargs)
 
+    def upload_if_unchanged(self, local_path, remote_path, *, project_root, expected_sha256, **kwargs):
+        """覆盖已有文件，但只在目标仍是 ``expected_sha256`` 那一版时才换。
+
+        临时文件写好、大小核对完之后、替换之前，重新流式读一遍目标算 SHA-256；对不上就删临时文件、
+        回 ``{"success": False, "conflict": True}``，不覆盖。SMB 没有原子的「内容相同才替换」，
+        核对和替换之间仍有极短的空档，这里已经是协议允许的最紧的保护。"""
+        root = project_root.strip("/")
+        path = remote_path.strip("/")
+        if (root and not path.startswith(root + "/")) or any(
+            part in ("", ".", "..") for part in path.split("/")
+        ):
+            raise ValueError(f"上传路径不在目标项目内：{remote_path}")
+        return self.upload_file(local_path, path, _project_root=root, _replace_existing=True,
+                                _expected_sha256=expected_sha256, **kwargs)
+
     # ---------- 上传 ----------
 
     def upload_file(
@@ -117,6 +136,7 @@ class UploadMixin:
         *,
         _project_root: Optional[str] = None,
         _replace_existing: bool = True,
+        _expected_sha256: Optional[str] = None,
     ) -> Dict:
         """上传本地文件到 SMB（原子写入、大小校验、重试重连、保留修改时间）
 
@@ -193,6 +213,14 @@ class UploadMixin:
                         f"上传大小不一致: 本地 {local_size} 字节, 远程 {st_remote.st_size} 字节"
                     )
 
+                if _expected_sha256 is not None:
+                    try:
+                        now = self.hash_file(remote_norm, "sha256")
+                    except FileNotFoundError:
+                        now = None
+                    if now != _expected_sha256:
+                        raise _RemoteChanged("目标文件已被改动，不是确认时的那一版")
+
                 # 原子替换（覆盖已存在目标）
                 rename = smbclient.replace if _replace_existing else smbclient.rename
                 rename(tmp_unc, target_unc, **self._kw)
@@ -233,7 +261,7 @@ class UploadMixin:
                 # 清理残留临时文件，并强制下次重连
                 self._safe_delete(tmp_unc)
                 self.disconnect()
-                if isinstance(e, _ProjectTargetMissing) or (
+                if isinstance(e, (_ProjectTargetMissing, _RemoteChanged)) or (
                     not _replace_existing and isinstance(e, OSError) and e.errno == errno.EEXIST
                 ):
                     return {"success": False, "size": 0, "conflict": True, "message": str(e)}

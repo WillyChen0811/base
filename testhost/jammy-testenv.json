@@ -1,0 +1,35 @@
+{
+  "_说明": "Studio 上 Ubuntu 22.04 x86_64 构建环境的管理任务（见 tools/jammy_amd64.py）。项目构建任务写在各自仓库的 testhost.json，调用 jammy_amd64.py build。",
+  "python": "3.12",
+  "pip": [],
+  "tasks": {
+    "jammy-probe": {
+      "cmd": [
+        "python",
+        "testhost/tools/jammy_amd64.py",
+        "probe"
+      ]
+    },
+    "jammy-setup": {
+      "cmd": [
+        "python",
+        "testhost/tools/jammy_amd64.py",
+        "setup"
+      ]
+    },
+    "jammy-stop": {
+      "cmd": [
+        "python",
+        "testhost/tools/jammy_amd64.py",
+        "stop"
+      ]
+    },
+    "jammy-diag": {
+      "cmd": [
+        "python",
+        "testhost/tools/jammy_amd64.py",
+        "diag"
+      ]
+    }
+  }
+}

@@ -13,6 +13,13 @@
   - `cd js && node --test "tests/**/*.test.js"`
   - `cd go && go test ./...`
 
+## testhost（Studio 算力机）
+
+- x86_64 Linux 部署包一律在 Studio 的 Ubuntu 22.04 x86_64 环境打（`testhost/JAMMY-X86.md`），不在 65.2（24.04，glibc 2.39）本机打，
+  否则 22.04 上起不来；也不要用 qemu-user 代替 Rosetta（算错哈希、QEMU 自身崩溃）
+- testhost 从已提交的代码读任务与脚本，先提交再派；并行派活显式给 `--run-id`（同秒同 commit 会撞名）
+- 发布前在真 x86_64 上验收：ELF 全是 x86-64、最高 `GLIBC_` ≤ 2.35、项目启动检查
+
 ## pybase
 
 ### rpc

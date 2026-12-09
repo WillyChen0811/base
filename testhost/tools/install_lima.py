@@ -126,6 +126,8 @@ def main():
     p.add_argument('--instance', default='studio-linux-arm64',
                    help='Lima instance name; use a new name when changing primary disk size')
     p.add_argument('--disk', default='100GiB', help='Primary disk size for a new instance')
+    p.add_argument('--rosetta', action='store_true',
+                   help='Enable Rosetta x86_64 translation in the guest (needs host Rosetta installed)')
     args = p.parse_args()
     if not re.fullmatch(r'\d+\.\d+\.\d+', args.version):
         raise SystemExit('Pin a stable numeric release version')
@@ -136,6 +138,9 @@ def main():
         raise SystemExit('Use an HTTPS image URL')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SystemExit('Requires Apple Silicon macOS')
+    if args.rosetta and not Path('/Library/Apple/usr/libexec/oah/libRosettaRuntime').exists():
+        raise SystemExit('Host Rosetta is not installed; an administrator must run '
+                         '`softwareupdate --install-rosetta --agree-to-license` first')
     home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     root = home / 'xxyi-testhost'
     install = root / 'tools' / ('lima-' + args.version)
@@ -187,6 +192,9 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends python3 git bash tar procps coreutils gawk ca-certificates curl bzip2 xz-utils build-essential patchelf ccache
 '''}]}
+    if args.rosetta:
+        # Rosetta runs x86_64 Linux binaries in the arm64 guest via binfmt_misc
+        spec['vmOpts'] = {'vz': {'rosetta': {'enabled': True, 'binfmt': True}}}
     if config.exists() and json.loads(config.read_text()) != spec:
         raise SystemExit('Existing VM config differs; refusing silent reconfiguration')
     config.write_text(json.dumps(spec, indent=2) + '\n')

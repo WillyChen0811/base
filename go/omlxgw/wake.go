@@ -7,10 +7,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os/exec"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -178,123 +176,4 @@ func (t *wakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.g.waker.markOK()
 	}
 	return resp, err
-}
-
-// keeper 有活时周期性起防睡命令。
-type keeper struct {
-	logger *log.Logger
-	cfgf   func() *KeepAwakeConfig
-	unit   time.Duration
-	tick   time.Duration
-
-	mu       sync.Mutex
-	lastAct  time.Time
-	inflight int // 在途请求数，大于 0 时不算空闲
-	lastRun  time.Time
-	procs    map[*exec.Cmd]struct{}
-	closed   bool
-	stop     chan struct{}
-	wg       sync.WaitGroup
-}
-
-func newKeeper(cfgf func() *KeepAwakeConfig, logger *log.Logger) *keeper {
-	return &keeper{logger: logger, cfgf: cfgf, unit: time.Second, tick: time.Second,
-		procs: map[*exec.Cmd]struct{}{}, stop: make(chan struct{})}
-}
-
-// begin 请求开始：在途 +1 并刷新活动时间。
-func (k *keeper) begin() {
-	k.mu.Lock()
-	k.inflight++
-	k.lastAct = time.Now()
-	k.mu.Unlock()
-}
-
-// end 请求结束：在途 -1 并刷新活动时间，长请求结束后仍有一个空闲窗口。
-func (k *keeper) end() {
-	k.mu.Lock()
-	if k.inflight > 0 {
-		k.inflight--
-	}
-	k.lastAct = time.Now()
-	k.mu.Unlock()
-}
-
-func (k *keeper) start() {
-	k.wg.Add(1)
-	go func() {
-		defer k.wg.Done()
-		t := time.NewTicker(k.tick)
-		defer t.Stop()
-		for {
-			select {
-			case <-k.stop:
-				return
-			case <-t.C:
-				k.step()
-			}
-		}
-	}()
-}
-
-func (k *keeper) step() {
-	cfg := k.cfgf()
-	if cfg == nil {
-		return
-	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	now := time.Now()
-	if k.closed || (k.inflight == 0 && (k.lastAct.IsZero() || now.Sub(k.lastAct) >= time.Duration(cfg.IdleSeconds)*k.unit)) {
-		return
-	}
-	if !k.lastRun.IsZero() && now.Sub(k.lastRun) < time.Duration(cfg.RefreshSeconds)*k.unit {
-		return
-	}
-	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		k.lastRun = now
-		k.logger.Printf("%s 防睡启动失败: %v", now.Format("2006-01-02 15:04:05"), err)
-		return
-	}
-	k.lastRun = now
-	k.procs[cmd] = struct{}{}
-	k.logger.Printf("%s 防睡起进程 pid=%d", now.Format("2006-01-02 15:04:05"), cmd.Process.Pid)
-	k.wg.Add(1)
-	go func() {
-		defer k.wg.Done()
-		err := cmd.Wait()
-		k.mu.Lock()
-		delete(k.procs, cmd)
-		k.mu.Unlock()
-		k.logger.Printf("%s 防睡进程退出 pid=%d 退出码=%d err=%v", time.Now().Format("2006-01-02 15:04:05"),
-			cmd.Process.Pid, cmd.ProcessState.ExitCode(), err)
-	}()
-}
-
-// close 停循环并杀掉还活着的子进程。
-func (k *keeper) close() {
-	k.mu.Lock()
-	if !k.closed {
-		k.closed = true
-		close(k.stop)
-	}
-	for c := range k.procs {
-		syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-	}
-	k.mu.Unlock()
-	k.wg.Wait()
-}
-
-func (k *keeper) status() map[string]any {
-	cfg := k.cfgf()
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	var started any
-	if !k.lastRun.IsZero() {
-		started = time.Since(k.lastRun).Seconds()
-	}
-	active := cfg != nil && (k.inflight > 0 || (!k.lastAct.IsZero() && time.Since(k.lastAct) < time.Duration(cfg.IdleSeconds)*k.unit))
-	return map[string]any{"active": active, "last_started_ago_seconds": started, "running": len(k.procs)}
 }

@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
+from awake import AwakeHold
 from targets import TargetError, arch_name, check_requirements, load_registry, select_target, validate_ssh_options
 
 HERE = Path(__file__).resolve().parent
@@ -811,6 +812,15 @@ def main(argv=None, transport_factory=None):
     r.add_argument("--out-dir", help="结束后把外挂写在 run 目录里的文件取回到这里")
     r.add_argument("tests", nargs="*", help="测试文件；给了 --task 时是任务的追加参数")
     a = ap.parse_args(argv)
+    # 用 Studio 期间向网关的不睡眠管理登记；自测（假传输、TESTHOST_LOCAL）不登记
+    if transport_factory is not None or os.environ.get("TESTHOST_LOCAL"):
+        return _main(a, transport_factory)
+    what = " ".join(x for x in (a.cmd, getattr(a, "mcmd", None), getattr(a, "run_id", None) or getattr(a, "task", None)) if x)
+    with AwakeHold(f"testhost {what}"):
+        return _main(a, transport_factory)
+
+
+def _main(a, transport_factory):
     try:
         tr = (transport_factory or selected_transport)(a)
         if a.cmd == "ping":

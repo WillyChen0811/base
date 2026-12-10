@@ -1,15 +1,11 @@
 package omlxgw
 
 import (
-	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,109 +145,23 @@ func TestWakeOnDialErrorRetry(t *testing.T) {
 	}
 }
 
-func TestKeepAwake(t *testing.T) {
-	up := newFakeUp(t)
-	dir := t.TempDir()
-	cnt := filepath.Join(dir, "cnt")
-	cfg := &Config{Listen: "127.0.0.1:1", Upstream: up.srv.URL, DefaultPriority: 5,
-		DefaultModel: ModelRule{MaxConcurrent: 8}, MaxTotal: 16,
-		KeepAwake: &KeepAwakeConfig{Command: []string{"sh", "-c", "echo x >> " + cnt + "; sleep 30"}, RefreshSeconds: 80, IdleSeconds: 400}}
-	g, err := New(cfg, "", io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.keeper.unit = time.Millisecond
-	g.keeper.tick = 5 * time.Millisecond
-	g.keeper.start()
-	ts := httptest.NewServer(g.Handler())
-	defer ts.Close()
-	lines := func() int {
-		b, _ := os.ReadFile(cnt)
-		return strings.Count(string(b), "x")
-	}
-	up.release("a")
-	// 持续有活 ~350ms：应按 80ms 周期起多次
-	end := time.Now().Add(350 * time.Millisecond)
-	for time.Now().Before(end) {
-		req, _ := http.NewRequestWithContext(context.Background(), "POST", ts.URL+"/v1/messages", strings.NewReader(`{"model":"m"}`))
-		req.Header.Set("X-Test", "a")
-		if resp, err := http.DefaultClient.Do(req); err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	n := lines()
-	if n < 3 || n > 6 {
-		t.Fatalf("有活期间起了 %d 次", n)
-	}
-	st := g.keeper.status()
-	if st["running"].(int) < 1 || st["active"] != true {
-		t.Fatalf("status=%v", st)
-	}
-	// 空闲超过 400ms 后不再起
-	time.Sleep(600 * time.Millisecond)
-	n1 := lines()
-	time.Sleep(300 * time.Millisecond)
-	if lines() != n1 || g.keeper.status()["active"] != false {
-		t.Fatal("空闲后仍在起进程")
-	}
-	// 关闭网关：子进程被杀
-	if g.keeper.status()["running"].(int) == 0 {
-		t.Fatal("应还有活着的子进程")
-	}
-	done := make(chan struct{})
-	go func() { g.Close(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Close 没有杀掉子进程")
-	}
-	if g.keeper.status()["running"].(int) != 0 {
-		t.Fatal("Close 后仍有子进程")
-	}
-}
-
 func TestConfigWakeValidate(t *testing.T) {
 	for _, js := range []string{
 		`{"listen":"127.0.0.1:1","upstream":"http://x:1","wake":{"host":""}}`,
 		`{"listen":"127.0.0.1:1","upstream":"http://x:1","wake":{"host":"h","knock_ports":[0]}}`,
-		`{"listen":"127.0.0.1:1","upstream":"http://x:1","keepawake":{"command":[]}}`,
+		`{"listen":"127.0.0.1:1","upstream":"http://x:1","awake":{"command":[]}}`,
+		`{"listen":"127.0.0.1:1","upstream":"http://x:1","awake":{"command":["a"],"services":{"omlx":"x"}}}`,
+		`{"listen":"127.0.0.1:1","upstream":"http://x:1","auth":{"listen":["0.0.0.0:2"],"keys_file":"rel"}}`,
+		`{"listen":"127.0.0.1:1","upstream":"http://x:1","auth":{"listen":[],"keys_file":"/k"}}`,
+		`{"listen":"127.0.0.1:1","upstream":"http://x:1","keepawake":{"command":["a"]}}`,
 	} {
 		if _, err := ParseConfig([]byte(js)); err == nil {
 			t.Fatalf("应拒绝: %s", js)
 		}
 	}
-	c, err := ParseConfig([]byte(`{"listen":"127.0.0.1:1","upstream":"http://x:1","wake":{"host":"h"},"keepawake":{"command":["a"]}}`))
-	if err != nil || c.Wake.MaxWaitSeconds != 120 || c.KeepAwake.RefreshSeconds != 240 || c.KeepAwake.IdleSeconds != 600 {
+	c, err := ParseConfig([]byte(`{"listen":"127.0.0.1:1","upstream":"http://x:1","wake":{"host":"h"},"awake":{"command":["a"]}}`))
+	if err != nil || c.Wake.MaxWaitSeconds != 120 || c.Awake.RefreshSeconds != 300 || c.Awake.OffDelaySeconds != 120 ||
+		c.Awake.OmlxIdleSeconds != 600 || c.Awake.MaxHoldSeconds != 3600 || c.Awake.RetrySeconds != 30 || c.Awake.CommandTimeoutSeconds != 30 {
 		t.Fatalf("%v %+v", err, c)
-	}
-}
-
-// 长请求在途期间，即使超过 idle 也要持续续期；结束后再给一个空闲窗口。
-func TestKeepAwakeInflight(t *testing.T) {
-	dir := t.TempDir()
-	cnt := filepath.Join(dir, "cnt")
-	kc := &KeepAwakeConfig{Command: []string{"sh", "-c", "echo x >> " + cnt + "; sleep 30"}, RefreshSeconds: 20, IdleSeconds: 60}
-	k := newKeeper(func() *KeepAwakeConfig { return kc }, log.New(io.Discard, "", 0))
-	k.unit = time.Millisecond
-	k.tick = 5 * time.Millisecond
-	k.start()
-	defer k.close()
-	lines := func() int {
-		b, _ := os.ReadFile(cnt)
-		return strings.Count(string(b), "x")
-	}
-	k.begin()
-	time.Sleep(300 * time.Millisecond) // 远超 idle 60ms
-	if n := lines(); n < 5 || k.status()["active"] != true {
-		t.Fatalf("在途期间续期不足: %d 次 status=%v", n, k.status())
-	}
-	k.end()
-	time.Sleep(250 * time.Millisecond)
-	n1 := lines()
-	time.Sleep(150 * time.Millisecond)
-	if lines() != n1 || k.status()["active"] != false {
-		t.Fatal("请求结束并空闲后仍在续期")
 	}
 }

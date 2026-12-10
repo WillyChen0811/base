@@ -47,6 +47,9 @@ python client.py media clean <哈希> | --older-than <天>
   Mac 端校验：模块名只许 `[A-Za-z0-9_]`，文件只能在本 run 的 plugins 目录（不认软链），`--plugin-env` 不许改 PATH/HOME/TMPDIR/PYTHON*/TESTHOST_*/LD_*/DYLD_*。
 - 地址/账户/钥匙：`--host`/`TESTHOST_SSH`（缺省 omlxwake@192.168.147.196）、`--key`/`TESTHOST_KEY`（缺省 ~/.ssh/xxyi_testhost）。
   ssh 开了连接复用（控制套接字在 ~/.cache/xxyi-testhost）。
+- 不睡眠登记（`awake.py`）：除自测外每条命令执行期间向 omlx 网关的不睡眠管理登记服务 `testhost`（每分钟续 3 分钟，结束释放；被杀最多 3 分钟后失效），
+  网关据此让 Studio 不睡（见 go/README.md「omlxgw」的 `awake`）。地址缺省先试 `http://127.0.0.1:18192`，再试 `TESTHOST_AWAKE_FALLBACK`（缺省 `http://192.168.65.2:18192`，
+  网关的带钥匙入口）；`TESTHOST_AWAKE_URL` 指定（逗号分隔，`off` 关掉）。钥匙读 `TESTHOST_AWAKE_KEY`（缺省 `~/.omlx-agent/key.txt`）。登记不上只提示一次，不影响命令本身。
 
 ## 环境描述（testhost.json）
 

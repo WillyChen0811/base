@@ -25,7 +25,8 @@ type Config struct {
 	DefaultModel    ModelRule            `json:"default_model"`
 	MaxTotal        int                  `json:"max_total"`
 	Wake            *WakeConfig          `json:"wake,omitempty"`
-	KeepAwake       *KeepAwakeConfig     `json:"keepawake,omitempty"`
+	Awake           *AwakeConfig         `json:"awake,omitempty"`
+	Auth            *AuthConfig          `json:"auth,omitempty"`
 }
 
 // WakeConfig 控制上游睡着时的唤醒（省略则关闭）。
@@ -35,11 +36,25 @@ type WakeConfig struct {
 	MaxWaitSeconds int    `json:"max_wait_seconds"`
 }
 
-// KeepAwakeConfig 控制有活时的防睡命令（省略则关闭）。
-type KeepAwakeConfig struct {
-	Command        []string `json:"command"`
-	RefreshSeconds int      `json:"refresh_seconds"`
-	IdleSeconds    int      `json:"idle_seconds"`
+// AwakeConfig 控制 Studio 的不睡眠开关（省略则关闭）。
+// 执行 command 加一个参数 on / off；任一登记服务在用就 on（期间每 refresh_seconds 重发），
+// 都不用满 off_delay_seconds 才 off；失败隔 retry_seconds 再试。
+type AwakeConfig struct {
+	Command               []string          `json:"command"`
+	Services              map[string]string `json:"services"` // 允许登记的服务：名 → 说明（omlx 网关自己登记，不用写）
+	OmlxIdleSeconds       int               `json:"omlx_idle_seconds"`
+	OffDelaySeconds       int               `json:"off_delay_seconds"`
+	RefreshSeconds        int               `json:"refresh_seconds"`
+	RetrySeconds          int               `json:"retry_seconds"`
+	MaxHoldSeconds        int               `json:"max_hold_seconds"`
+	CommandTimeoutSeconds int               `json:"command_timeout_seconds"`
+}
+
+// AuthConfig 让网关另外监听非回环地址：那些地址上的请求一律要带钥匙（Authorization: Bearer 或 x-api-key），
+// 钥匙是 keys_file 里的任一行（空行、# 开头的行不算）。启动后不可热改。
+type AuthConfig struct {
+	Listen   []string `json:"listen"`
+	KeysFile string   `json:"keys_file"`
 }
 
 func (c *Config) applyDefaults() {
@@ -52,12 +67,15 @@ func (c *Config) applyDefaults() {
 	if c.Wake != nil && c.Wake.MaxWaitSeconds == 0 {
 		c.Wake.MaxWaitSeconds = 120
 	}
-	if k := c.KeepAwake; k != nil {
-		if k.RefreshSeconds == 0 {
-			k.RefreshSeconds = 240
+	if a := c.Awake; a != nil {
+		for p, d := range map[*int]int{&a.OmlxIdleSeconds: 600, &a.OffDelaySeconds: 120, &a.RefreshSeconds: 300,
+			&a.RetrySeconds: 30, &a.MaxHoldSeconds: 3600, &a.CommandTimeoutSeconds: 30} {
+			if *p == 0 {
+				*p = d
+			}
 		}
-		if k.IdleSeconds == 0 {
-			k.IdleSeconds = 600
+		if a.Services == nil {
+			a.Services = map[string]string{}
 		}
 	}
 	if c.Models == nil {
@@ -105,12 +123,34 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("wake.max_wait_seconds 须 >= 1")
 		}
 	}
-	if k := c.KeepAwake; k != nil {
-		if len(k.Command) == 0 || k.Command[0] == "" {
-			return fmt.Errorf("keepawake.command 不能为空")
+	if a := c.Awake; a != nil {
+		if len(a.Command) == 0 || a.Command[0] == "" {
+			return fmt.Errorf("awake.command 不能为空")
 		}
-		if k.RefreshSeconds < 1 || k.IdleSeconds < 1 {
-			return fmt.Errorf("keepawake.refresh_seconds、idle_seconds 须 >= 1")
+		if a.OmlxIdleSeconds < 1 || a.OffDelaySeconds < 1 || a.RefreshSeconds < 1 || a.RetrySeconds < 1 ||
+			a.MaxHoldSeconds < 1 || a.CommandTimeoutSeconds < 1 {
+			return fmt.Errorf("awake 的各个秒数须 >= 1")
+		}
+		for name := range a.Services {
+			if name == OmlxService || !holdIDRe.MatchString(name) {
+				return fmt.Errorf("awake.services 名字 %q 不行（omlx 保留；只许 [A-Za-z0-9._:@-]）", name)
+			}
+		}
+	}
+	if a := c.Auth; a != nil {
+		if len(a.Listen) == 0 {
+			return fmt.Errorf("auth.listen 不能为空")
+		}
+		for _, l := range a.Listen {
+			if _, _, err := net.SplitHostPort(l); err != nil {
+				return fmt.Errorf("auth.listen %q 无效: %v", l, err)
+			}
+			if l == c.Listen {
+				return fmt.Errorf("auth.listen 不能和 listen 相同")
+			}
+		}
+		if !filepath.IsAbs(a.KeysFile) {
+			return fmt.Errorf("auth.keys_file 须是绝对路径")
 		}
 	}
 	return nil

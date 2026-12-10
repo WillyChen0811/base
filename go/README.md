@@ -170,13 +170,22 @@ HTTP 接口都要带 `token` 参数；每台主机共用一条 SSH 连接（第�
   若最近 30 秒内没成功收到过上游响应，先探 `GET /v1/models`（3 秒超时，任何 HTTP 状态都算醒）；
   不通就 TCP 连一下 `knock_ports`（5 秒超时）叫醒，之后每 3 秒再探，直到醒或超时；超时回 503 `{"error":"Studio 没叫醒（等了 N 秒）"}`。
   多个请求同时等醒只敲一次门、共享同一次等待。转发时上游 dial 失败也按没醒处理：唤醒后重试一次。
-- 防睡（可选 `keepawake`：`command`、`refresh_seconds` 缺省 240、`idle_seconds` 缺省 600；省略即关闭）：每个模型请求开始转发记一次活动；
-  后台每秒检查，最近活动在 `idle_seconds` 内且距上次起命令满 `refresh_seconds`（或从没起过）就 exec 一次 `command`（不等待，
-  输出丢弃，退出码记日志）。Studio 侧 `omlxwake` 账号被强制只跑 `caffeinate -i -t 300`，新旧进程重叠所以无空档。
-  空闲超过 `idle_seconds` 不再起新的；网关退出时杀掉还活着的子进程。示例见 `cmd/omlxgw/omlxgw.example.json`。
-- `GET /gw/status` 另含 `studio`（`awake_checked_ago_seconds` 距上次成功收到上游响应、`waking`、`last_wake_seconds` 最近一次唤醒耗时）
-  与 `keepawake`（`active`、`last_started_ago_seconds`、`running` 子进程数），没有对应数据时为 null。
-- 日志写 stderr，每个请求一行：时间、model、prio、client、wait（排队秒）、run（运行秒）、status（排队中断开记 499）。唤醒开始/成功（耗时）/超时、防睡起进程/进程退出（退出码）各记一行。
+- 不睡眠（可选 `awake`；省略即关闭）：统一管 Studio 的「不睡眠」开关。执行 `command` 加参数 `on` / `off`
+  （Studio 侧 `omlxwake` 账号对网关那把钥匙强制跑 `cmd/omlxgw/studio-awake-gate.sh`，on/off 即 `pmset -a disablesleep 1/0`）。
+  - 用 Studio 的服务都要登记：`services` 写允许登记的名字与说明（如 `testhost`）；`omlx` 是网关自己：经网关的模型请求（非 GET，含不带 model 的转写）
+    在途或结束不满 `omlx_idle_seconds`（缺省 600）就算在用。
+  - 其他服务用之前 `POST /gw/awake/hold` `{"service":"testhost","id":"<本次唯一>","seconds":N,"note":"说明"}` 登记，用的期间按小于 N 的间隔再 POST 续期，
+    用完 `DELETE /gw/awake/hold?service=&id=`；过期不续即算释放。没登记的服务名、`omlx`、id 不合 `[A-Za-z0-9._:@-]{1,100}` 回 400；N 封顶 `max_hold_seconds`（缺省 3600）。
+  - 任一服务在用就 `on`，开着期间每 `refresh_seconds`（缺省 300）重发（防 Studio 重启或有人手动关）；都不用满 `off_delay_seconds`（缺省 120）才 `off`。
+    命令超时 `command_timeout_seconds`（缺省 30），失败隔 `retry_seconds`（缺省 30）再试。网关刚起来先等 `off_delay_seconds` 给服务重新登记的时间；
+    退出时不主动关（重启不来回开关，没人用自然会关）。
+  - `GET /gw/awake`：`state`（unknown/on/off，最近一次成功执行的）、`in_use`、`holds`、`omlx_inflight`、`last_ok_ago_seconds`、`last_error`、`last_output`、`services`；
+    `GET /gw/status` 里另有同样的 `awake`。
+- 带钥匙的网络入口（可选 `auth`：`listen` 地址列表、`keys_file` 绝对路径；启动后不可热改）：`listen` 本身只许回环、不验钥匙；`auth.listen` 上的每个请求都要带钥匙
+  （`Authorization: Bearer <k>` 或 `x-api-key`），钥匙是 `keys_file` 里任一行（空行、`#` 开头不算；每次现读，换钥匙不用重启）。没带或不对 401，文件读不了 503；
+  钥匙对了与回环入口一样转发（钥匙原样转给上游），只是 `PUT /gw/config` 回 403。地址暂时监听不上（如 wg 网卡还没起）就每 10 秒重试，不影响回环入口。
+- `GET /gw/status` 另含 `studio`（`awake_checked_ago_seconds` 距上次成功收到上游响应、`waking`、`last_wake_seconds` 最近一次唤醒耗时），没有对应数据时为 null。
+- 日志写 stderr，每个请求一行：时间、model、prio、client、wait（排队秒）、run（运行秒）、status（排队中断开记 499）。唤醒开始/成功（耗时）/超时、不睡眠登记/释放/开关（及失败）各记一行。
 - systemd 用户服务示例：`cmd/omlxgw/omlxgw.service`。
 
 ## 测试

@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,7 +28,8 @@ type Gateway struct {
 	listen string
 	up     string
 	waker  *waker
-	keeper *keeper
+	awake  *awakeMgr
+	auth   *AuthConfig // 启动时定，不随 PUT /gw/config 变
 }
 
 // New 用已校验的配置创建网关。cfgPath 为空则 PUT /gw/config 只改内存。logw 为日志输出（nil 用 stderr）。
@@ -39,9 +41,9 @@ func New(cfg *Config, cfgPath string, logw io.Writer) (*Gateway, error) {
 	if logw == nil {
 		logw = os.Stderr
 	}
-	g := &Gateway{path: cfgPath, sched: newScheduler(cfg), logger: log.New(logw, "", 0), listen: cfg.Listen, up: cfg.Upstream}
+	g := &Gateway{path: cfgPath, sched: newScheduler(cfg), logger: log.New(logw, "", 0), listen: cfg.Listen, up: cfg.Upstream, auth: cfg.Auth}
 	g.waker = newWaker(cfg.Upstream, g.logger)
-	g.keeper = newKeeper(func() *KeepAwakeConfig { return g.sched.config().KeepAwake }, g.logger)
+	g.awake = newAwakeMgr(func() *AwakeConfig { return g.sched.config().Awake }, g.logger)
 	base := &http.Transport{
 		Proxy:               nil,
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
@@ -70,14 +72,16 @@ func New(cfg *Config, cfgPath string, logw io.Writer) (*Gateway, error) {
 	return g, nil
 }
 
-// Close 停止防睡循环并杀掉其子进程。
-func (g *Gateway) Close() { g.keeper.close() }
+// Close 停止不睡眠管理的后台循环（不主动关不睡眠：重启时不来回开关，没人用自然会关）。
+func (g *Gateway) Close() { g.awake.close() }
 
 // Handler 返回 HTTP 处理器。
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/gw/status", g.handleStatus)
 	mux.HandleFunc("/gw/config", g.handleConfig)
+	mux.HandleFunc("/gw/awake", g.handleAwake)
+	mux.HandleFunc("/gw/awake/hold", g.handleHold)
 	mux.HandleFunc("/gw/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "未知管理接口"})
 	})
@@ -136,7 +140,13 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 	sw := &statusWriter{ResponseWriter: w}
-	if model == "" { // 不带模型的请求不排队
+	// 查模型列表之类（GET）不算在用 Studio；不带模型的请求（如 multipart 的转写）不排队
+	uses := r.Method != http.MethodGet && r.Method != http.MethodHead
+	if model == "" {
+		if uses {
+			g.awake.begin()
+			defer g.awake.end()
+		}
 		g.proxy.ServeHTTP(sw, r)
 		return
 	}
@@ -155,9 +165,9 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t1 := time.Now()
-	g.keeper.begin()
+	g.awake.begin()
 	defer func() {
-		g.keeper.end()
+		g.awake.end()
 		release()
 		g.logReq(model, prio, client, t1.Sub(t0), time.Since(t1), sw.status)
 	}()
@@ -193,7 +203,7 @@ func (g *Gateway) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, q := g.sched.status()
-	writeJSON(w, 200, map[string]any{"running": run, "queued": q, "studio": g.waker.status(), "keepawake": g.keeper.status()})
+	writeJSON(w, 200, map[string]any{"running": run, "queued": q, "studio": g.waker.status(), "awake": g.awake.status()})
 }
 
 func (g *Gateway) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -211,8 +221,8 @@ func (g *Gateway) handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		if cfg.Listen != g.listen || cfg.Upstream != g.up {
-			writeJSON(w, 400, map[string]string{"error": "listen、upstream 不允许修改"})
+		if cfg.Listen != g.listen || cfg.Upstream != g.up || !sameAuth(cfg.Auth, g.auth) {
+			writeJSON(w, 400, map[string]string{"error": "listen、upstream、auth 不允许修改"})
 			return
 		}
 		if g.path != "" {
@@ -239,7 +249,7 @@ func Run(ctx context.Context, cfgPath string, logw io.Writer) error {
 	if err != nil {
 		return err
 	}
-	g.keeper.start()
+	g.awake.start()
 	defer g.Close()
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -248,6 +258,15 @@ func Run(ctx context.Context, cfgPath string, logw io.Writer) error {
 	srv := &http.Server{Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	kctx, kcancel := context.WithCancel(ctx)
+	var kwg sync.WaitGroup
+	defer func() { kcancel(); kwg.Wait() }()
+	if cfg.Auth != nil {
+		for _, a := range cfg.Auth.Listen {
+			kwg.Add(1)
+			go func() { defer kwg.Done(); g.serveKeyed(kctx, a) }()
+		}
+	}
 	select {
 	case <-ctx.Done():
 		sc, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -262,3 +281,39 @@ func Run(ctx context.Context, cfgPath string, logw io.Writer) error {
 		return err
 	}
 }
+
+// serveKeyed 守着一个要钥匙的监听地址：地址暂时没有（如 wg 网卡还没起来）就每 10 秒重试，不影响回环入口。
+func (g *Gateway) serveKeyed(ctx context.Context, addr string) {
+	failed := false
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			if failed {
+				g.logger.Printf("%s 带钥匙入口 %s 监听上了", time.Now().Format("2006-01-02 15:04:05"), addr)
+			}
+			srv := &http.Server{Handler: g.KeyedHandler(), ReadHeaderTimeout: 10 * time.Second}
+			go func() {
+				<-ctx.Done()
+				sc, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				srv.Shutdown(sc)
+				srv.Close()
+			}()
+			err = srv.Serve(ln)
+			if ctx.Err() != nil {
+				return
+			}
+		}
+		if !failed {
+			g.logger.Printf("%s 带钥匙入口 %s 监听失败，10 秒后重试: %v", time.Now().Format("2006-01-02 15:04:05"), addr, err)
+		}
+		failed = true
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(keyedRetry):
+		}
+	}
+}
+
+var keyedRetry = 10 * time.Second

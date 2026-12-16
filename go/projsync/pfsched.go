@@ -13,7 +13,7 @@ package projsync
 //     Poll 发现不完整（Incomplete）时本文件不据「没发现」做任何推断，只是照常把单元交给 PFRoundRunUnit（它自己再核对）。
 //   - Ubuntu 新项目：PFCheckWorkDirForUnit 看桌面——空位 → CreateSynced 在 Mac 建好，登记后同一轮就跑；
 //     已有同编号真实目录 → 只报告「请先对 Mac 上这个项目点开始同步」；位置被占（或读不了、无法确认）→ 只报告。
-//   - stopped：不处理，只在 Ubuntu 状态文件标「已停止同步」（每个进程只写一次）；starting/stopping：不处理；同编号重复（G4）：只报告。
+//   - stopped：不处理，只在 Ubuntu 状态文件标「已停止同步」（每次进入已停止状态只写一次）；starting/stopping：不处理；同编号重复（G4）：只报告。
 //
 // 单元顺序：有请求的（Ubuntu 请求、取最新后的 touched）> 指纹变了的（Ubuntu poll 的指纹或 Mac 本机轻量扫描的指纹）>
 // 上一轮还有暂缓/待传/冲突/不明/出错的 > 其他（距上次全量核对超过间隔，或 Full 选项）。
@@ -689,6 +689,9 @@ func pfscDiscover(p PFRemotePollResponse) PFDiscoverResult {
 func (s *PFSched) decideWhy(c pfscCand, full, touched bool, now time.Time, st PFSchedSettings) (string, int) {
 	s.mu.Lock()
 	u := s.units[c.rec.Code]
+	if s.marked[c.rec.Code] {
+		u = nil
+	}
 	s.mu.Unlock()
 	switch {
 	case len(c.reqs) > 0:
@@ -845,9 +848,11 @@ func (s *PFSched) takeRequests(ctx context.Context, rep *PFSchedReport, names []
 	}
 }
 
-// markStopped 在 Ubuntu 的状态文件里标「已停止同步」（每个进程每个单元写一次）。
+// markStopped 在 Ubuntu 的状态文件里标「已停止同步」（每段连续停止期间写一次）。
 func (s *PFSched) markStopped(ctx context.Context, rep *PFSchedReport, m PFUnitMatch) {
 	s.mu.Lock()
+	// 即使目录指纹没变，恢复后也必须实际跑一轮，把远端 stopped 改回正常状态。
+	delete(s.units, m.Reg.Code)
 	done := s.marked[m.Reg.Code]
 	s.mu.Unlock()
 	if done {

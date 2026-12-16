@@ -97,6 +97,8 @@ func (s *PFSched) runUnlessPaused(ctx context.Context, in PFRoundInput) (*PFRoun
 		s.mu.Unlock()
 		return nil, errPFPaused
 	}
+	// 两个入口都已在锁内重读登记表，确认恢复同步，允许下次停止再次写远端状态。
+	delete(s.marked, code)
 	run, cancel := context.WithCancelCause(ctx)
 	s.unitCancel[code] = cancel
 	s.mu.Unlock()

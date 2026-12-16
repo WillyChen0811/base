@@ -97,3 +97,19 @@ func TestPFPauseActive(t *testing.T) {
 		t.Fatalf("expected partial transfer, got %d", r.Totals.BytesUp)
 	}
 }
+
+func TestPFStopResumeStopSameProcess(t *testing.T) {
+	f := newPFSchedFix(t, pfscOpt{})
+	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a": "A"})
+	f.round(PFSchedRoundOptions{})
+	f.round(PFSchedRoundOptions{})
+	for _, state := range []PFUnitState{PFUnitStopped, PFUnitSyncing, PFUnitStopped} {
+		f.recs[0].State = state
+		f.saveUnits()
+		rep := f.round(PFSchedRoundOptions{})
+		st, err := PFRemoteReadStatus(f.ub.meta, pfscA)
+		if err != nil || st.Stopped != (state == PFUnitStopped) {
+			t.Fatalf("expected %s, status=%+v err=%v %s", state, st, err, pfscDump(rep))
+		}
+	}
+}

@@ -498,7 +498,9 @@ func TestProjfilesRecycleDailyOnce(t *testing.T) {
 func TestProjfilesRecycleLocalFailureStillRecords(t *testing.T) {
 	_, svc, _, _ := pfAPIT(t, nil, nil)
 	rec := newProjfilesRecycler(svc)
-	rec.cleanLocal = func(string, int) (projsync.PFRecycleCleanResult, error) { return projsync.PFRecycleCleanResult{}, errors.New("没权限") }
+	rec.cleanLocal = func(string, int) (projsync.PFRecycleCleanResult, error) {
+		return projsync.PFRecycleCleanResult{}, errors.New("没权限")
+	}
 	rec.cleanRemote = func(ctx context.Context, days int) (*projsync.PFRemoteApplyResult, error) {
 		return nil, errors.New("没连上 Ubuntu")
 	}
@@ -672,7 +674,7 @@ func TestProjfilesHTTPRegisteredBeforeFirstRound(t *testing.T) {
 	resp, b := pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
 	var v projfilesStatusView
 	if resp.StatusCode != 200 || json.Unmarshal(b, &v) != nil || !v.Running || v.LastRound != nil ||
-		len(v.RegisteredUnits) != 1 || v.RegisteredUnits[0].Code != "260403J1203" || v.RegisteredUnits[0].Rel != rel {
+		len(v.RegisteredUnits) != 2 || v.RegisteredUnits[1].State != projsync.PFUnitStopped || v.RegisteredUnits[0].Code != "260403J1203" || v.RegisteredUnits[0].Rel != rel {
 		t.Fatalf("首轮还没结束也应列出已登记的同步项目: %s", b)
 	}
 	pfWriteUnitsConf(t, svc.prep.metaDir, nil)
@@ -706,5 +708,114 @@ func TestProjfilesHTTPActiveUploads(t *testing.T) {
 	_, b = pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
 	if strings.Contains(string(b), "active_upload") {
 		t.Errorf("传完后不应保留临时上传状态: %s", b)
+	}
+}
+
+func TestProjfilesHTTPPauseResumeRetry(t *testing.T) {
+	api, s, _, dir := pfAPIT(t, nil, nil)
+	srv := pfServer(t, api)
+	code, rel := "260403J1203", "202611/260403J1203 项目"
+	pfWriteUnitsConf(t, s.prep.metaDir, []projsync.PFUnitRecord{
+		{Code: code, Rel: rel, State: projsync.PFUnitSyncing, StartedAt: pfClockNow(api), LinkPath: filepath.Join(dir, "work", rel), SyncPath: filepath.Join(dir, "sync", rel)},
+	})
+	post := func(op string, want int) {
+		t.Helper()
+		resp, body := pfHTTPDo(t, srv.URL, http.MethodPost, "/projfiles/unit/"+op, `{"code":"260403J1203"}`, "")
+		if resp.StatusCode != want {
+			t.Fatalf("%s %d %s", op, resp.StatusCode, body)
+		}
+	}
+	if !s.acquire() {
+		t.Fatal("acquire")
+	}
+	post("pause", 200)
+	if !api.statusView().RegisteredUnits[0].Paused {
+		t.Fatal("没有暂停")
+	}
+	post("retry", 409)
+	post("resume", 200)
+	u := api.statusView().RegisteredUnits[0]
+	if u.Paused || !u.RetryPending {
+		t.Fatalf("未排队 %+v", u)
+	}
+	s.release()
+	select {
+	case <-s.wake:
+	default:
+		t.Fatal("锁释放后应该唤醒")
+	}
+	s.runRound = func(ctx context.Context, opt projsync.PFSchedRoundOptions) *projsync.PFSchedReport {
+		if len(opt.Only) != 1 || opt.Only[0] != code || opt.UploadUnit != code || opt.Uploads != nil {
+			t.Errorf("不是单项重试 %+v", opt)
+		}
+		return &projsync.PFSchedReport{Outcome: projsync.PFSchedDone}
+	}
+	s.tick(context.Background(), "wake")
+	if api.statusView().RegisteredUnits[0].RetryPending {
+		t.Fatal("未清除排队")
+	}
+	post("retry", 200)
+	post("pause", 200)
+	if api.statusView().RegisteredUnits[0].RetryPending {
+		t.Fatal("暂停后不能再排队")
+	}
+}
+
+func TestProjfilesHTTPManualReconnect(t *testing.T) {
+	api, s, clock, _ := pfAPIT(t, nil, nil)
+	if err := api.ensureBuilt(); err != nil {
+		t.Fatal(err)
+	}
+	code := "260403J1203"
+	count := 0
+	s.runRound = func(ctx context.Context, opt projsync.PFSchedRoundOptions) *projsync.PFSchedReport {
+		count++
+		if opt.UploadUnit != code || len(opt.Uploads) != 1 || opt.Uploads["movie"] != 325 {
+			t.Errorf("点名的文件应保留 %+v", opt)
+		}
+		if count == 1 {
+			return &projsync.PFSchedReport{Outcome: projsync.PFSchedDone, Units: []projsync.PFSchedUnitReport{{Code: code, Result: &projsync.PFRoundResult{Uncertain: true}}}}
+		}
+		return &projsync.PFSchedReport{Outcome: projsync.PFSchedUnreachable}
+	}
+	s.tickWithUploads(context.Background(), "test", code, map[string]int64{"movie": 325})
+	for _, delay := range []time.Duration{5 * time.Second, 20 * time.Second, time.Minute} {
+		if s.retries[code].due.Sub(s.now()) != delay {
+			t.Fatalf("%+v", s.retries)
+		}
+		clock.add(delay)
+		s.tick(context.Background(), "wake")
+	}
+	if len(s.retries) != 0 || count != 4 {
+		t.Fatalf("重试次数未限制 %d %+v", count, s.retries)
+	}
+}
+
+func TestProjfilesHTTPPollRetry(t *testing.T) {
+	api, s, clock, _ := pfAPIT(t, nil, nil)
+	if err := api.ensureBuilt(); err != nil {
+		t.Fatal(err)
+	}
+	s.runRound = func(ctx context.Context, opt projsync.PFSchedRoundOptions) *projsync.PFSchedReport {
+		if len(opt.Only) != 0 || len(opt.Uploads) != 0 {
+			t.Errorf("不应混入用户授权 %+v", opt)
+		}
+		return &projsync.PFSchedReport{Outcome: projsync.PFSchedUnreachable}
+	}
+	for i := 1; i <= 4; i++ {
+		s.tick(context.Background(), "wake")
+		if i <= 3 && s.retries[""].attempts != i {
+			t.Fatalf("第 %d 次轮询失败后 %+v", i, s.retries)
+		}
+		clock.add(time.Minute)
+	}
+	if len(s.retries) != 0 {
+		t.Fatal("整轮不应无限重试")
+	}
+	prev := &projsync.PFSchedReport{Units: []projsync.PFSchedUnitReport{{Code: "A", Rel: "A", Action: "ran"}, {Code: "B", Rel: "B", Action: "ran", Result: &projsync.PFRoundResult{Deferred: []projsync.PFRoundDeferred{{Path: "d"}}}}}}
+	cur := &projsync.PFSchedReport{Outcome: projsync.PFSchedDone, Units: []projsync.PFSchedUnitReport{{Code: "A", Rel: "A", Action: "ran"}}}
+	out := pfStatusRound(prev, cur, projsync.PFSchedRoundOptions{Only: []string{"A"}})
+	if len(out.Units) != 2 || len(out.Units[1].Result.Deferred) != 1 || len(cur.Units) != 1 {
+		t.Fatalf("局部重试应保留 B 的上传入口 %+v", out)
 	}
 }

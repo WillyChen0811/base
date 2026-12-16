@@ -635,6 +635,7 @@ type projfilesSvc struct {
 	startup    []projsync.PFUnitMoveResult
 	startupEr  string
 	running    bool
+	retries map[string]pfRetry
 	activeUploadUnit string
 	activeUploads    map[string]int64
 	net        string
@@ -791,6 +792,8 @@ func (s *projfilesSvc) buildLocked(st projfilesSettings) error {
 	}
 	s.mu.Lock()
 	oldSched, oldTransfer := s.sched, s.transfer
+	s.retries = nil
+	s.lastRound = nil
 	s.remote, s.transfer, s.mover, s.sched = remote, transfer, mover, sched
 	s.built, s.buildErr = true, ""
 	s.builtWork, s.builtSync = st.WorkDir, st.SyncDir
@@ -994,6 +997,7 @@ func (s *projfilesSvc) setNet(net string, at time.Time) {
 	}
 	s.mu.Lock()
 	wasGood := s.effNetLocked() == projsync.PFRemoteNetGood
+	wasOffline := s.effNetLocked() == projsync.PFRemoteNetOffline
 	s.net, s.netAt = net, at
 	becameGood := s.effNetLocked() == projsync.PFRemoteNetGood
 	eff := s.effNetLocked()
@@ -1005,7 +1009,7 @@ func (s *projfilesSvc) setNet(net string, at time.Time) {
 	if eff != projsync.PFRemoteNetOffline {
 		s.applyLimits(st, eff)
 	}
-	if becameGood && !wasGood {
+	if becameGood && !wasGood || wasOffline && eff != projsync.PFRemoteNetOffline {
 		s.kick()
 	}
 }
@@ -1240,9 +1244,8 @@ func (s *projfilesSvc) tickWithUploads(ctx context.Context, reason, unit string,
 		}
 		// 会话在重建之后才开（评审 14-1）：换主机时 rebuild 已关掉旧会话，这里在新生效的主机上开一条，
 		// 保证这一轮往正确的机器传；同一台且还活着则复用，不重开。
-		if err := s.attachSFTP(); err != nil {
-			s.noteOnce("开 SFTP 会话失败（要传文件时会失败）：" + err.Error())
-		}
+		attempts := s.takeRetry(&opt)
+		s.setSFTPNotice(s.attachSFTP())
 		sched := s.getSched()
 		// SetSettings 是整体替换，会把网络状态一起洗掉，所以紧跟着把已上报的网络补回去。
 		sched.SetSettings(s.schedSettings(st))
@@ -1256,8 +1259,11 @@ func (s *projfilesSvc) tickWithUploads(ctx context.Context, reason, unit string,
 			kind = "全量"
 		}
 		rep := s.execRound(ctx, opt, now)
+		if ctx.Err() == nil {
+			s.handleDisconnect(rep, opt, attempts)
+		}
 		s.mu.Lock()
-		s.lastRound = rep
+		s.lastRound = pfStatusRound(s.lastRound, rep, opt)
 		s.releaseLocked()
 		if opt.Full {
 			s.lastFull = now
@@ -1332,6 +1338,7 @@ func (s *projfilesSvc) acquireUploads(unit string, uploads map[string]int64) boo
 func (s *projfilesSvc) releaseLocked() {
 	s.running = false
 	s.activeUploadUnit, s.activeUploads = "", nil
+	s.wakeRetryLocked()
 }
 
 // ── 状态 ────────────────────────────────────────────────

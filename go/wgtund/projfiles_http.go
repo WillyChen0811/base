@@ -167,12 +167,16 @@ func (r *projfilesRecycler) lastResult() *projfilesRecycleResult {
 
 // projfilesStatusView 是 GET /projfiles/status 的内容：状态本体 + 每日回收清理结果。
 type projfilesRegisteredUnit struct {
-	Code string `json:"code"`
-	Rel  string `json:"rel"`
+	Code         string               `json:"code"`
+	Rel          string               `json:"rel"`
+	State        projsync.PFUnitState `json:"state"`
+	Paused       bool                 `json:"paused"`
+	RetryPending bool                 `json:"retry_pending"`
 }
 
 type projfilesStatusView struct {
-	RegisteredUnits []projfilesRegisteredUnit `json:"registered_units"`
+	ActiveTransfers []projsync.PFActiveTransfer `json:"active_transfers"`
+	RegisteredUnits []projfilesRegisteredUnit   `json:"registered_units"`
 	projfilesStatus
 	Recycle *projfilesRecycleResult `json:"recycle,omitempty"`
 }
@@ -303,6 +307,19 @@ func (h *projfilesAPI) getFresh() (projfilesFresh, error) {
 
 func (h *projfilesAPI) statusView() projfilesStatusView {
 	v := projfilesStatusView{projfilesStatus: h.svc.status(), RegisteredUnits: []projfilesRegisteredUnit{}}
+	h.svc.mu.Lock()
+	tr, sched := h.svc.transfer, h.svc.sched
+	pending := map[string]bool{}
+	for code := range h.svc.retries {
+		pending[code] = true
+	}
+	h.svc.mu.Unlock()
+	if tr != nil {
+		v.ActiveTransfers = tr.ActiveTransfers()
+	}
+	if v.ActiveTransfers == nil {
+		v.ActiveTransfers = []projsync.PFActiveTransfer{}
+	}
 	// 只读原子更新的本机登记表，不持有同步锁，也不等首轮传输完成。
 	if v.MetaDir != "" {
 		units, err := projsync.PFUnitMoveLoadUnits(v.MetaDir)
@@ -310,8 +327,8 @@ func (h *projfilesAPI) statusView() projfilesStatusView {
 			v.Notices = append(append([]string(nil), v.Notices...), "读取项目登记表失败："+err.Error())
 		} else {
 			for _, u := range units {
-				if u.State == projsync.PFUnitSyncing {
-					v.RegisteredUnits = append(v.RegisteredUnits, projfilesRegisteredUnit{Code: u.Code, Rel: u.Rel})
+				if u.State == projsync.PFUnitSyncing || u.State == projsync.PFUnitStopped {
+					v.RegisteredUnits = append(v.RegisteredUnits, projfilesRegisteredUnit{Code: u.Code, Rel: u.Rel, State: u.State, Paused: sched != nil && sched.IsPaused(u.Code), RetryPending: pending[u.Code]})
 				}
 			}
 		}
@@ -479,6 +496,9 @@ func (h *projfilesAPI) localHandler(ctx context.Context) http.Handler {
 		writeJSON(w, map[string]any{"code": code, "aligned": saved.Aligned, "last": saved})
 	})
 
+	for _, op := range []string{"pause", "resume", "retry"} {
+		mux.HandleFunc("/projfiles/unit/"+op, func(w http.ResponseWriter, r *http.Request) { h.control(w, r, op) })
+	}
 	mux.HandleFunc("/projfiles/unit/start", func(w http.ResponseWriter, r *http.Request) {
 		if !needMethod(w, r, http.MethodPost) {
 			return
@@ -681,6 +701,19 @@ func (h *projfilesAPI) unitMove(ctx context.Context, w http.ResponseWriter, op, 
 	if err != nil {
 		errJSON(w, http.StatusInternalServerError, "单元操作失败: "+err.Error())
 		return
+	}
+	if res.Status == projsync.PFUnitMoveDone && res.Unit != "" {
+		if sched := h.svc.getSched(); sched != nil {
+			if err := sched.SetPaused(res.Unit, false); err != nil {
+				h.svc.noteOnce("清除暂停标志失败：" + err.Error())
+			}
+		}
+		h.svc.mu.Lock()
+		delete(h.svc.retries, res.Unit)
+		if op != "stop" {
+			h.svc.enqueueLocked(res.Unit, pfRetry{})
+		}
+		h.svc.mu.Unlock()
 	}
 	writeJSON(w, res)
 }

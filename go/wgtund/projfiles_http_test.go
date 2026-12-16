@@ -681,3 +681,30 @@ func TestProjfilesHTTPRegisteredBeforeFirstRound(t *testing.T) {
 		t.Fatalf("取消登记后应返回空数组: %s", b)
 	}
 }
+
+func TestProjfilesHTTPActiveUploads(t *testing.T) {
+	api, svc, _, _ := pfAPIT(t, nil, nil)
+	entered, resume := make(chan bool, 1), make(chan struct{})
+	svc.runRound = func(ctx context.Context, opt projsync.PFSchedRoundOptions) *projsync.PFSchedReport {
+		_, deadline := ctx.Deadline()
+		entered <- deadline
+		<-resume
+		return &projsync.PFSchedReport{Outcome: projsync.PFSchedDone}
+	}
+	srv := pfServer(t, api)
+	if resp, b := pfHTTPDo(t, srv.URL, http.MethodPost, "/projfiles/sync", `{"upload_unit":"260403J1203","uploads":{"a":1234}}`, ""); resp.StatusCode != 202 {
+		t.Fatal(resp.StatusCode, b)
+	}
+	deadline := <-entered
+	_, b := pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
+	close(resume)
+	var v projfilesStatusView
+	if deadline || json.Unmarshal(b, &v) != nil || !v.Running || v.ActiveUploadUnit != "260403J1203" || v.ActiveUploads["a"] != 1234 {
+		t.Errorf("手动上传不设时限，运行期间标出文件: %s", b)
+	}
+	pollUntil(t, 3*time.Second, "跑完", func() bool { return !svc.isRunning() && strings.HasPrefix(svc.status().LastAction, "跑了") })
+	_, b = pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
+	if strings.Contains(string(b), "active_upload") {
+		t.Errorf("传完后不应保留临时上传状态: %s", b)
+	}
+}

@@ -123,10 +123,11 @@ func (r *pfrdRun) admitAll() {
 		adm := &r.adm[i]
 		adm.jobs, adm.wanted = jobs, r.wanted(a.Path)
 		size, selected := r.in.MeteredUploads[a.Path]
-		metered := r.in.Net == PFRemoteNetExpensive || r.in.Net == PFRemoteNetUnknown || r.in.Net == ""
-		manual := metered && selected && size == a.SrcExpect.Size && a.Src == PFSideMac &&
+		manual := r.in.Net != PFRemoteNetOffline && selected && size == a.SrcExpect.Size && a.Src == PFSideMac &&
 			(a.Kind == PFActCopyNew || a.Kind == PFActCopyOver)
-		if !unconditional && !manual {
+		if manual {
+			jobs[0].manualUpload = true
+		} else if !unconditional {
 			for _, j := range jobs {
 				est, err := r.in.Transfer.EstimateJob(r.ctx, j)
 				if err != nil {

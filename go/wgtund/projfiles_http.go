@@ -752,7 +752,7 @@ func (s *projfilesSvc) isRunning() bool {
 // release 放开轮次占位（与 acquire 成对；单元操作做完调）。
 func (s *projfilesSvc) release() {
 	s.mu.Lock()
-	s.running = false
+	s.releaseLocked()
 	s.mu.Unlock()
 }
 

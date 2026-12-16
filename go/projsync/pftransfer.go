@@ -81,6 +81,8 @@ type PFTransferJob struct {
 	Size     int64  // 期望大小
 	SHA256   string // 期望的 sha256（小写十六进制），也是暂存区里的文件名
 	Priority int    // PFPrioUser / PFPrioUbuntu / PFPrioNormal
+
+	manualUpload bool // 仅本轮用户点名的上传跳过限速，不能修改共享令牌桶
 }
 
 func (j PFTransferJob) key() string { return fmt.Sprintf("%d:%s", j.Dir, j.SHA256) }
@@ -611,7 +613,11 @@ func (m *PFTransfer) runPass(j *pfTrJob) {
 }
 
 // waitLimit 按该方向的限速等 n 字节的额度；ctx 取消立即返回错误。
-func (m *PFTransfer) waitLimit(ctx context.Context, dir PFDirection, n int) error {
+func (m *PFTransfer) waitLimit(ctx context.Context, job PFTransferJob, n int) error {
+	if job.manualUpload {
+		return ctx.Err()
+	}
+	dir := job.Dir
 	lim := m.limit[dir].Load()
 	if lim <= 0 {
 		return ctx.Err()
@@ -633,7 +639,11 @@ func (m *PFTransfer) waitLimit(ctx context.Context, dir PFDirection, n int) erro
 }
 
 // chunkFor 是该方向这一次读写的大小：限速很低时缩小，免得一口气写出去等太久才能响应取消。
-func (m *PFTransfer) chunkFor(dir PFDirection) int {
+func (m *PFTransfer) chunkFor(job PFTransferJob) int {
+	if job.manualUpload {
+		return m.cfg.IOChunk
+	}
+	dir := job.Dir
 	c := m.cfg.IOChunk
 	if lim := m.limit[dir].Load(); lim > 0 && int64(c) > lim/2 {
 		c = int(max(lim/2, 4096))

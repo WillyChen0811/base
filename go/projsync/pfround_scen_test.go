@@ -778,3 +778,23 @@ func TestPFRoundMeteredUploads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPFRoundManualUploadUnlimited(t *testing.T) {
+	f := newPFRDFix(t)
+	f.net = PFRemoteNetGood
+	f.limits.MaxGood = time.Nanosecond
+	f.tr.SetLimit(PFUpload, 1)
+	f.bigFile("指定.mp4", 1, pfrtOld, false)
+	f.bigFile("默认.mp4", 2, pfrtOld, false)
+	in := f.input()
+	in.MeteredUploads = map[string]int64{"指定.mp4": 1 << 20}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	r, err := PFRoundRunUnit(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Deferred) != 1 || r.Deferred[0].Path != "默认.mp4" || r.BytesUp != 1<<20 || f.tr.Limit(PFUpload) != 1 {
+		t.Fatal(pfrdDump(r))
+	}
+}

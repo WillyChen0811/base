@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -547,6 +548,8 @@ type projfilesStatus struct {
 
 	Net        string     `json:"net"`
 	Running    bool       `json:"running"`
+	ActiveUploadUnit string           `json:"active_upload_unit,omitempty"`
+	ActiveUploads    map[string]int64 `json:"active_uploads,omitempty"`
 	NextRun    *time.Time `json:"next_run"`
 	Updated    time.Time  `json:"updated"`
 	IntervalS  int        `json:"interval_seconds"`      // 当前网络下用的轮询间隔
@@ -632,6 +635,8 @@ type projfilesSvc struct {
 	startup    []projsync.PFUnitMoveResult
 	startupEr  string
 	running    bool
+	activeUploadUnit string
+	activeUploads    map[string]int64
 	net        string
 	netAt      time.Time
 	settings   projfilesSettings
@@ -1218,7 +1223,7 @@ func (s *projfilesSvc) tickWithUploads(ctx context.Context, reason, unit string,
 	switch {
 	case !run:
 		s.setAction("没跑：没有要处理的")
-	case !s.acquire():
+	case !s.acquireUploads(unit, uploads):
 		s.setAction("没跑：上一轮还在进行")
 	default:
 		// 已经占住轮次：这时没有任何轮次和搬运在跑，可以整套重建。
@@ -1252,7 +1257,8 @@ func (s *projfilesSvc) tickWithUploads(ctx context.Context, reason, unit string,
 		}
 		rep := s.execRound(ctx, opt, now)
 		s.mu.Lock()
-		s.lastRound, s.running = rep, false
+		s.lastRound = rep
+		s.releaseLocked()
 		if opt.Full {
 			s.lastFull = now
 		}
@@ -1283,13 +1289,12 @@ func (s *projfilesSvc) roundOpt(now time.Time) (projsync.PFSchedRoundOptions, bo
 // execRound 在 goroutine 里跑一轮：超时或退出就放弃等待（只在正常返回后读结果，照 projsync_v2 的写法）。
 func (s *projfilesSvc) execRound(ctx context.Context, opt projsync.PFSchedRoundOptions, now time.Time) *projsync.PFSchedReport {
 	var rep *projsync.PFSchedReport
-	timeout := projfilesRoundTimeout
-	if len(opt.Uploads) > 0 {
-		// 计费网络的默认估速下，单个 1 GiB 文件就可能需要一小时。
-		timeout = 6 * time.Hour
+	rctx := ctx
+	if len(opt.Uploads) == 0 {
+		var cancel context.CancelFunc
+		rctx, cancel = context.WithTimeout(ctx, projfilesRoundTimeout)
+		defer cancel()
 	}
-	rctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	err := runInterruptible(rctx, interruptGrace, func() {}, func() error {
 		rep = s.runRound(rctx, opt)
 		return nil
@@ -1300,21 +1305,33 @@ func (s *projfilesSvc) execRound(ctx context.Context, opt projsync.PFSchedRoundO
 	out := &projsync.PFSchedReport{StartedAt: now, EndedAt: s.now(), Net: s.effNet()}
 	if ctx.Err() != nil {
 		out.Outcome, out.Reason = projsync.PFSchedCanceled, "助手正在退出，本轮已取消"
+	} else if rctx.Err() == context.DeadlineExceeded {
+		out.Outcome, out.Reason = projsync.PFSchedFailed, fmt.Sprintf("本轮超过 %v 还没结束，已放弃等待：%v", projfilesRoundTimeout, err)
 	} else {
-		out.Outcome, out.Reason = projsync.PFSchedFailed, fmt.Sprintf("本轮超过 %v 还没结束，已放弃等待：%v", timeout, err)
+		out.Outcome, out.Reason = projsync.PFSchedFailed, fmt.Sprintf("本轮没有返回同步结果：%v", err)
 	}
 	return out
 }
 
 // acquire 占位：同一时间只跑一轮。
 func (s *projfilesSvc) acquire() bool {
+	return s.acquireUploads("", nil)
+}
+
+func (s *projfilesSvc) acquireUploads(unit string, uploads map[string]int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
 		return false
 	}
 	s.running = true
+	s.activeUploadUnit, s.activeUploads = unit, maps.Clone(uploads)
 	return true
+}
+
+func (s *projfilesSvc) releaseLocked() {
+	s.running = false
+	s.activeUploadUnit, s.activeUploads = "", nil
 }
 
 // ── 状态 ────────────────────────────────────────────────
@@ -1369,6 +1386,7 @@ func (s *projfilesSvc) status() projfilesStatus {
 		RemoteRoot: cfg.remoteRoot, RemoteRootFrom: cfg.rootFrom,
 		RemoteMeta: cfg.remoteMeta, RemoteMetaFrom: cfg.metaFrom, ConfigGap: s.settingsModeGap(cfg),
 		CoordID: s.prep.coordID, CoordHost: s.prep.coordHost, MetaDir: s.prep.metaDir, SettingsPath: s.prep.settingsPath,
+		ActiveUploadUnit: s.activeUploadUnit, ActiveUploads: maps.Clone(s.activeUploads),
 		Net: s.effNetLocked(), Running: s.running, Updated: s.now(), LastAction: s.lastAct,
 		IntervalS: int(s.intervalLocked(s.settings) / time.Second),
 		Settings:  s.settings, SettingsProblems: s.problems, Notices: s.notices,

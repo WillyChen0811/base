@@ -416,7 +416,7 @@ func (r *pfTrRun) copyBlocks(offset int64, blocks []string, metaLen int64) (yiel
 			if c := r.canceled(); c != nil {
 				return false, c
 			}
-			n := min(int64(m.chunkFor(spec.Dir)), blen-done, int64(len(buf)))
+			n := min(int64(m.chunkFor(spec)), blen-done, int64(len(buf)))
 			rn, rerr := sf.ReadAt(buf[:n], off+done)
 			if int64(rn) < n {
 				if rerr == nil || errors.Is(rerr, io.EOF) {
@@ -424,7 +424,7 @@ func (r *pfTrRun) copyBlocks(offset int64, blocks []string, metaLen int64) (yiel
 				}
 				return false, r.srcErr("读取源文件", rerr)
 			}
-			if err := m.waitLimit(j.ctx, spec.Dir, rn); err != nil {
+			if err := m.waitLimit(j.ctx, spec, rn); err != nil {
 				if c := r.canceled(); c != nil {
 					return false, c
 				}
@@ -449,7 +449,7 @@ func (r *pfTrRun) copyBlocks(offset int64, blocks []string, metaLen int64) (yiel
 		blocks = append(blocks, sum)
 		off += blen
 		j.confirmed.Store(off)
-		if blen >= m.cfg.MinSampleBytes {
+		if !spec.manualUpload && blen >= m.cfg.MinSampleBytes {
 			m.speed.Observe(spec.Dir, blen, time.Since(t0))
 		}
 		if m.cfg.Progress != nil {

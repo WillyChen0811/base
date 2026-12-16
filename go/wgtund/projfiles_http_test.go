@@ -629,3 +629,28 @@ func TestProjfilesHTTPNotConfigured(t *testing.T) {
 		t.Errorf("没配置 projfiles 时也该写 api.json 让窗口能用: %v", err)
 	}
 }
+
+func TestProjfilesHTTPMeteredUpload(t *testing.T) {
+	api, svc, _, _ := pfAPIT(t, nil, nil)
+	seen := make(chan projsync.PFSchedRoundOptions, 2)
+	svc.runRound = func(ctx context.Context, opt projsync.PFSchedRoundOptions) *projsync.PFSchedReport {
+		seen <- opt
+		return &projsync.PFSchedReport{Outcome: projsync.PFSchedDone}
+	}
+	srv := pfServer(t, api)
+	for _, body := range []string{`{"uploads":{"a":1}}`, `{"upload_unit":"260403J1203","uploads":{"../a":1}}`, `{"upload_unit":"260403J1203","uploads":{"a":-1}}`} {
+		if resp, _ := pfHTTPDo(t, srv.URL, http.MethodPost, "/projfiles/sync", body, ""); resp.StatusCode != 400 {
+			t.Fatal(body, resp.StatusCode)
+		}
+	}
+	for i, body := range []string{`{"upload_unit":"260403J1203","uploads":{"资料/a.mp4":1234}}`, "{}"} {
+		if resp, b := pfHTTPDo(t, srv.URL, http.MethodPost, "/projfiles/sync", body, ""); resp.StatusCode != 202 {
+			t.Fatal(resp.StatusCode, b)
+		}
+		opt := <-seen
+		if i == 0 && (opt.UploadUnit != "260403J1203" || opt.Uploads["资料/a.mp4"] != 1234) || i == 1 && (opt.UploadUnit != "" || opt.Uploads != nil) {
+			t.Fatalf("%+v", opt)
+		}
+		pollUntil(t, 3*time.Second, "跑完", func() bool { return !svc.isRunning() && strings.HasPrefix(svc.status().LastAction, "跑了") })
+	}
+}

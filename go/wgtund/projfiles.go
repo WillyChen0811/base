@@ -1173,6 +1173,10 @@ func (s *projfilesSvc) startupOnce(ctx context.Context) {
 
 // tick 是到点或被唤醒之后的动作：读设置 → 若目录改了进入切换期 → 该跑就跑一轮（必要时先整套重建）→ 写状态。
 func (s *projfilesSvc) tick(ctx context.Context, reason string) {
+	s.tickWithUploads(ctx, reason, "", nil)
+}
+
+func (s *projfilesSvc) tickWithUploads(ctx context.Context, reason, unit string, uploads map[string]int64) {
 	now := s.now()
 	st, problems := s.loadSettings()
 	s.applySettings(st, problems)
@@ -1206,6 +1210,11 @@ func (s *projfilesSvc) tick(ctx context.Context, reason string) {
 	}
 	net := s.effNet()
 	opt, run := s.roundOpt(now)
+	if unit != "" {
+		// 此次手动操作不能被恰好到期的 touched 子集过滤掉。
+		opt.Only = nil
+		opt.UploadUnit, opt.Uploads = unit, uploads
+	}
 	switch {
 	case !run:
 		s.setAction("没跑：没有要处理的")
@@ -1274,7 +1283,12 @@ func (s *projfilesSvc) roundOpt(now time.Time) (projsync.PFSchedRoundOptions, bo
 // execRound 在 goroutine 里跑一轮：超时或退出就放弃等待（只在正常返回后读结果，照 projsync_v2 的写法）。
 func (s *projfilesSvc) execRound(ctx context.Context, opt projsync.PFSchedRoundOptions, now time.Time) *projsync.PFSchedReport {
 	var rep *projsync.PFSchedReport
-	rctx, cancel := context.WithTimeout(ctx, projfilesRoundTimeout)
+	timeout := projfilesRoundTimeout
+	if len(opt.Uploads) > 0 {
+		// 计费网络的默认估速下，单个 1 GiB 文件就可能需要一小时。
+		timeout = 6 * time.Hour
+	}
+	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	err := runInterruptible(rctx, interruptGrace, func() {}, func() error {
 		rep = s.runRound(rctx, opt)
@@ -1287,7 +1301,7 @@ func (s *projfilesSvc) execRound(ctx context.Context, opt projsync.PFSchedRoundO
 	if ctx.Err() != nil {
 		out.Outcome, out.Reason = projsync.PFSchedCanceled, "助手正在退出，本轮已取消"
 	} else {
-		out.Outcome, out.Reason = projsync.PFSchedFailed, fmt.Sprintf("本轮超过 %v 还没结束，已放弃等待：%v", projfilesRoundTimeout, err)
+		out.Outcome, out.Reason = projsync.PFSchedFailed, fmt.Sprintf("本轮超过 %v 还没结束，已放弃等待：%v", timeout, err)
 	}
 	return out
 }

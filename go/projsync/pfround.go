@@ -86,8 +86,9 @@ type PFRoundInput struct {
 	RecycleDir string
 
 	// Net 是网络状态：PFRemoteNetGood / Expensive / Unknown / Offline。空串按 Unknown（热点）处理。
-	Net    string
-	Limits PFRoundLimits
+	Net            string
+	Limits         PFRoundLimits
+	MeteredUploads map[string]int64 // 本轮允许使用流量的 Mac 上传，键为文件相对路径，值为字节数
 
 	// Priority 是本轮优先级。PriorityPaths 非空时，只有这些路径（或这些目录之下）按 Priority 传、按 MaxUser 判暂缓，
 	// 其余仍按普通；为空 = 整轮都按 Priority。

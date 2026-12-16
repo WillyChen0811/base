@@ -756,3 +756,25 @@ func TestPFRoundUbuntuNewProject(t *testing.T) {
 		t.Fatal("第二轮不该再按首次规则")
 	}
 }
+
+func TestPFRoundMeteredUploads(t *testing.T) {
+	f := newPFRDFix(t)
+	f.net = PFRemoteNetExpensive
+	f.tr.ResetSpeed(PFSpeedDefaultHotspot)
+	f.bigFile("传.mp4", 10, pfrtOld, false)
+	f.bigFile("变大.mp4", 10, pfrtOld, false)
+	f.bigFile("下载.mp4", 10, pfrtOld, true)
+	f.bigFile("其他.mp4", 10, pfrtOld, false)
+	in := f.input()
+	in.MeteredUploads = map[string]int64{"传.mp4": 10 << 20, "变大.mp4": 9 << 20, "下载.mp4": 10 << 20}
+	r, err := PFRoundRunUnit(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Deferred) != 3 || r.BytesUp != 10<<20 || r.BytesDown != 0 {
+		t.Fatal(pfrdDump(r))
+	}
+	if _, err := os.Stat(f.ub.abs("传.mp4")); err != nil {
+		t.Fatal(err)
+	}
+}

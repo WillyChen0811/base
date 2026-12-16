@@ -6,7 +6,7 @@ package wgtund
 //
 //	GET  /projfiles/status                  状态（与 ~/.xxyi/projfiles/status/_round.json 同一份，外加每日回收清理结果）
 //	POST /projfiles/net    {net, at}       Swift 上报网络状态（net：good/expensive/unknown/offline）
-//	POST /projfiles/sync                    立即同步：后台跑一轮；已在跑回 busy（409）
+//	POST /projfiles/sync [可选 {upload_unit,uploads:{相对路径:字节数}}] 立即同步：后台跑一轮；已在跑回 busy（409）
 //	POST /projfiles/fresh  {paths, budget_s}
 //	                                        取最新（budget_s 缺省 60、最大 120）；返回 PFFreshResult 原样
 //	POST /projfiles/touched {paths}        记下这些路径所在的单元刚被写过
@@ -359,7 +359,26 @@ func (h *projfilesAPI) localHandler(ctx context.Context) http.Handler {
 			busyJSON(w, "上一轮还在进行")
 			return
 		}
-		go h.svc.tick(ctx, "立即同步")
+		var body struct {
+			Unit    string           `json:"upload_unit"`
+			Uploads map[string]int64 `json:"uploads"`
+		}
+		if r.ContentLength != 0 && !decodeBody(w, r, &body) {
+			return
+		}
+		if body.Unit != "" || body.Uploads != nil {
+			if _, ok := projsync.PFUnitKeyProjectCode(body.Unit); !ok || len(body.Uploads) == 0 {
+				errJSON(w, http.StatusBadRequest, "请指定要上传的项目和文件")
+				return
+			}
+			for rel, n := range body.Uploads {
+				if n < 0 || !filepath.IsLocal(rel) || rel == "." || filepath.Clean(rel) != rel || projsync.PFCheckPath(rel, false) != nil {
+					errJSON(w, http.StatusBadRequest, "上传文件路径或大小不合法")
+					return
+				}
+			}
+		}
+		go h.svc.tickWithUploads(ctx, "立即同步", body.Unit, body.Uploads)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(map[string]any{"started": true})

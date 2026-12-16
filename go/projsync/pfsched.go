@@ -399,6 +399,9 @@ type PFSchedRoundOptions struct {
 	Full bool
 	// Only 非空：只处理这些编号的单元（touched 触发时用）；Ubuntu 新项目的检查仍然照做。
 	Only []string
+	// 仅本轮用户确认的计费网络上传。精确匹配单元键、相对路径和文件大小。
+	UploadUnit string
+	Uploads    map[string]int64
 }
 
 // pfscCand 是一个要处理的 syncing 单元。
@@ -545,7 +548,7 @@ func (s *PFSched) RunRound(ctx context.Context, opt PFSchedRoundOptions) *PFSche
 			}
 		}
 		c.macFP, c.macUnk = s.macFingerprint(ctx, rec)
-		c.why, c.rank = s.decideWhy(c, opt.Full, touchedDue[rec.Code], now, st)
+		c.why, c.rank = s.decideWhy(c, opt.Full || rec.Code == opt.UploadUnit, touchedDue[rec.Code], now, st)
 		cands = append(cands, c)
 	}
 	for _, m := range cls.Syncing {
@@ -588,7 +591,7 @@ func (s *PFSched) RunRound(ctx context.Context, opt PFSchedRoundOptions) *PFSche
 			handled[c.rec.Code] = true
 			continue
 		}
-		res, ok := s.runOne(ctx, c, st, poll.StagingLeftovers)
+		res, ok := s.runOne(ctx, c, st, poll.StagingLeftovers, opt)
 		ur := PFSchedUnitReport{Code: c.rec.Code, Rel: c.rec.Rel, Action: PFSchedActRan, Why: c.why, Result: res}
 		if i, isNew := newIdx[c.rec.Code]; isNew {
 			rep.Units[i].Result = res
@@ -748,7 +751,7 @@ func (s *PFSched) account(rep *PFSchedReport, r *PFRoundResult) {
 
 // runOne 拿单元锁，跑一个单元的一轮。第二个返回值为假表示没拿到锁（被取消）。
 // 拿到锁之后会重读登记表：单元这时若已被取消同步、或 Rel/SyncPath 变了，这一轮跳过不跑。
-func (s *PFSched) runOne(ctx context.Context, c pfscCand, st PFSchedSettings, leftovers []PFRemoteLeftover) (*PFRoundResult, bool) {
+func (s *PFSched) runOne(ctx context.Context, c pfscCand, st PFSchedSettings, leftovers []PFRemoteLeftover, opt PFSchedRoundOptions) (*PFRoundResult, bool) {
 	unlock, ok := s.lockUnit(ctx, c.rec.Code, 0)
 	if !ok {
 		return nil, false
@@ -767,6 +770,9 @@ func (s *PFSched) runOne(ctx context.Context, c pfscCand, st PFSchedSettings, le
 	}
 	in := s.roundInput(c.rec, c.ubRel, st)
 	in.UbuntuLeftovers = leftovers
+	if c.rec.Code == opt.UploadUnit {
+		in.MeteredUploads = opt.Uploads
+	}
 	var fetch []string
 	for _, r := range c.reqs {
 		if r.Kind == PFRemoteReqTouched {

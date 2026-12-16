@@ -654,3 +654,30 @@ func TestProjfilesHTTPMeteredUpload(t *testing.T) {
 		pollUntil(t, 3*time.Second, "跑完", func() bool { return !svc.isRunning() && strings.HasPrefix(svc.status().LastAction, "跑了") })
 	}
 }
+
+func TestProjfilesHTTPRegisteredBeforeFirstRound(t *testing.T) {
+	api, svc, _, dir := pfAPIT(t, nil, nil)
+	srv := pfServer(t, api)
+	if !svc.acquire() {
+		t.Fatal("应能占住首轮")
+	}
+	defer svc.release()
+	now := pfClockNow(api)
+	rel := "202611/260403J1203 项目"
+	pfWriteUnitsConf(t, svc.prep.metaDir, []projsync.PFUnitRecord{
+		{Code: "260403J1203", Rel: rel, State: projsync.PFUnitSyncing, StartedAt: now,
+			LinkPath: filepath.Join(dir, "work", rel), SyncPath: filepath.Join(dir, "sync", rel)},
+		{Code: "260403J1204", Rel: "202611/260403J1204 项目", State: projsync.PFUnitStopped, StartedAt: now},
+	})
+	resp, b := pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
+	var v projfilesStatusView
+	if resp.StatusCode != 200 || json.Unmarshal(b, &v) != nil || !v.Running || v.LastRound != nil ||
+		len(v.RegisteredUnits) != 1 || v.RegisteredUnits[0].Code != "260403J1203" || v.RegisteredUnits[0].Rel != rel {
+		t.Fatalf("首轮还没结束也应列出已登记的同步项目: %s", b)
+	}
+	pfWriteUnitsConf(t, svc.prep.metaDir, nil)
+	_, b = pfHTTPDo(t, srv.URL, http.MethodGet, "/projfiles/status", "", "")
+	if json.Unmarshal(b, &v) != nil || v.RegisteredUnits == nil || len(v.RegisteredUnits) != 0 {
+		t.Fatalf("取消登记后应返回空数组: %s", b)
+	}
+}

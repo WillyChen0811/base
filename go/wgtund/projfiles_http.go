@@ -166,7 +166,13 @@ func (r *projfilesRecycler) lastResult() *projfilesRecycleResult {
 }
 
 // projfilesStatusView 是 GET /projfiles/status 的内容：状态本体 + 每日回收清理结果。
+type projfilesRegisteredUnit struct {
+	Code string `json:"code"`
+	Rel  string `json:"rel"`
+}
+
 type projfilesStatusView struct {
+	RegisteredUnits []projfilesRegisteredUnit `json:"registered_units"`
 	projfilesStatus
 	Recycle *projfilesRecycleResult `json:"recycle,omitempty"`
 }
@@ -296,7 +302,20 @@ func (h *projfilesAPI) getFresh() (projfilesFresh, error) {
 }
 
 func (h *projfilesAPI) statusView() projfilesStatusView {
-	v := projfilesStatusView{projfilesStatus: h.svc.status()}
+	v := projfilesStatusView{projfilesStatus: h.svc.status(), RegisteredUnits: []projfilesRegisteredUnit{}}
+	// 只读原子更新的本机登记表，不持有同步锁，也不等首轮传输完成。
+	if v.MetaDir != "" {
+		units, err := projsync.PFUnitMoveLoadUnits(v.MetaDir)
+		if err != nil {
+			v.Notices = append(append([]string(nil), v.Notices...), "读取项目登记表失败："+err.Error())
+		} else {
+			for _, u := range units {
+				if u.State == projsync.PFUnitSyncing {
+					v.RegisteredUnits = append(v.RegisteredUnits, projfilesRegisteredUnit{Code: u.Code, Rel: u.Rel})
+				}
+			}
+		}
+	}
 	if h.rec != nil {
 		v.Recycle = h.rec.lastResult()
 	}

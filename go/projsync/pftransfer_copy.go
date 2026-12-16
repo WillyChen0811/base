@@ -259,6 +259,7 @@ func (r *pfTrRun) run(res *PFTransferResult) (yield bool, err error) {
 			j.firstOffset, j.firstSet = offset, true
 		}
 		j.confirmed.Store(offset)
+		j.live.begin(offset, time.Now())
 
 		// 4. 搬剩下的块（让出后回来继续同一轮，不算新的一轮）
 		if !j.attemptOpen {
@@ -440,6 +441,7 @@ func (r *pfTrRun) copyBlocks(offset int64, blocks []string, metaLen int64) (yiel
 			}
 			h.Write(buf[:rn])
 			done += int64(rn)
+			j.live.advance(off+done, time.Now())
 		}
 		sum := pfTrSumHex(h.Sum(nil))
 		if _, err := mf.WriteAt([]byte(sum+"\n"), metaLen); err != nil {

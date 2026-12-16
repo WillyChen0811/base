@@ -76,11 +76,12 @@ type PFTransferConfig struct {
 
 // PFTransferJob 是一个传输任务。
 type PFTransferJob struct {
-	Dir      PFDirection
-	Src      string // 上传：本机源文件完整路径；下载：远端源文件完整路径
-	Size     int64  // 期望大小
-	SHA256   string // 期望的 sha256（小写十六进制），也是暂存区里的文件名
-	Priority int    // PFPrioUser / PFPrioUbuntu / PFPrioNormal
+	Unit, Path string // 同步单元键与项目内相对路径，供活动传输列表显示。
+	Dir        PFDirection
+	Src        string // 上传：本机源文件完整路径；下载：远端源文件完整路径
+	Size       int64  // 期望大小
+	SHA256     string // 期望的 sha256（小写十六进制），也是暂存区里的文件名
+	Priority   int    // PFPrioUser / PFPrioUbuntu / PFPrioNormal
 
 	manualUpload bool // 仅本轮用户点名的上传跳过限速，不能修改共享令牌桶
 }
@@ -341,6 +342,7 @@ func (m *PFTransfer) Close() {
 // ── 任务 ────────────────────────────────────────────────
 
 type pfTrJob struct {
+	live   pfLiveBytes
 	spec   PFTransferJob
 	ctx    context.Context
 	cancel context.CancelFunc

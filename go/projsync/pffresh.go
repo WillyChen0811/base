@@ -210,7 +210,17 @@ func (f *PFFresh) Paths(ctx context.Context, paths []string, budget time.Duratio
 		groups[t.rec.Code] = append(groups[t.rec.Code], t)
 		res.Items[t.idx].Unit, res.Items[t.idx].Rel = t.rec.Code, t.inner
 	}
+	pending := order[:0]
+	for _, code := range order {
+		if f.s.IsPaused(code) {
+			notes = append(notes, f.noAnswer(&res, groups[code], errPFPaused.Error()))
+		} else {
+			pending = append(pending, code)
+		}
+	}
+	order = pending
 	if len(order) == 0 {
+		res.Note = strings.Join(notes, "；")
 		return res
 	}
 
@@ -241,7 +251,9 @@ func (f *PFFresh) Paths(ctx context.Context, paths []string, budget time.Duratio
 	for _, code := range order {
 		g := groups[code]
 		var n string
-		if offlineWhy != "" {
+		if f.s.IsPaused(code) {
+			n = f.noAnswer(&res, g, errPFPaused.Error())
+		} else if offlineWhy != "" {
 			n = f.offline(&res, g, offlineWhy, st)
 		} else {
 			n = f.online(ctx, &res, g, pollBy, net, st, deadline)
@@ -374,7 +386,11 @@ func (f *PFFresh) online(ctx context.Context, out *PFFreshResult, g []*pfffTarge
 			done <- pfffRun{res: r, skipped: true, reason: why}
 			return
 		}
-		r, err := PFRoundRunUnit(runCtx, in)
+		r, err := s.runUnlessPaused(runCtx, in)
+		if err == errPFPaused {
+			done <- pfffRun{locked: true, skipped: true, reason: err.Error()}
+			return
+		}
 		if runCtx.Err() != nil {
 			// 那一轮被取消：无论 PFRoundRunUnit 是回了结果还是抛了错，都不能记进内存印象
 			// （半截的 macFP 不能代表本机），也不能让调用方以为已经拿到最新。

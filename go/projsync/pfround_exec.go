@@ -94,7 +94,7 @@ func (r *pfrdRun) prio(rel string) int {
 
 // jobFor 造一个传输任务：src 边 rel 这份（内容为 exp）搬到另一边的暂存区。
 func (r *pfrdRun) jobFor(src PFSide, rel string, exp *PFExpect) PFTransferJob {
-	j := PFTransferJob{Size: exp.Size, SHA256: exp.SHA256, Priority: r.prio(rel)}
+	j := PFTransferJob{Unit: r.in.Unit.Code, Path: rel, Size: exp.Size, SHA256: exp.SHA256, Priority: r.prio(rel)}
 	if src == PFSideMac {
 		j.Dir, j.Src = PFUpload, filepath.Join(r.macRoot, filepath.FromSlash(rel))
 	} else {
@@ -107,7 +107,7 @@ func (r *pfrdRun) jobFor(src PFSide, rel string, exp *PFExpect) PFTransferJob {
 func (r *pfrdRun) admitAll() {
 	unconditional := r.in.Net == PFRemoteNetGood && r.in.Limits.MaxGood <= 0
 	for i, a := range r.plan.Actions {
-		if r.stopped {
+		if r.stopped || r.ctx.Err() != nil {
 			return
 		}
 		var jobs []PFTransferJob
@@ -349,6 +349,9 @@ func (r *pfrdRun) execute() {
 	phase := -1
 	for i := range acts {
 		a := acts[i]
+		if r.ctx.Err() != nil {
+			r.stopped = true
+		}
 		if a.Phase != phase {
 			r.flush()
 			phase = a.Phase

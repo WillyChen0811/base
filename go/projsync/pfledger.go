@@ -700,7 +700,7 @@ func (r *pfrdRun) pflBaseSet(i int, a PFAction, hash string, export []byte) bool
 // pflJob 造台账一个 part 的传输任务：目标边是 Ubuntu 就从 Mac 暂存区上传；
 // 是 Mac 就从 Ubuntu 暂存区下载（源就是远端暂存区里那个内容寻址的 part）。
 func (r *pfrdRun) pflJob(dst PFSide, dirRel string, spec pfldFileSpec) PFTransferJob {
-	j := PFTransferJob{SHA256: spec.SHA256, Size: spec.Size, Priority: r.prio(dirRel)}
+	j := PFTransferJob{Unit: r.in.Unit.Code, Path: dirRel, SHA256: spec.SHA256, Size: spec.Size, Priority: r.prio(dirRel)}
 	if dst == PFSideUbuntu {
 		j.Dir, j.Src = PFUpload, filepath.Join(r.in.Staging, spec.SHA256+".part")
 	} else {

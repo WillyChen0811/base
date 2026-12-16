@@ -103,14 +103,16 @@ type PFSchedConfig struct {
 type PFSched struct {
 	cfg PFSchedConfig
 
-	mu       sync.Mutex
-	settings PFSchedSettings
-	units    map[string]*pfscUnit
-	locks    map[string]chan struct{}
-	touched  map[string]time.Time // 编号 → 最近一次 touched 的时间
-	timer    *time.Timer
-	marked   map[string]bool // 已在 Ubuntu 标过「已停止同步」的编号
-	leftover []PFRemoteLeftover
+	mu         sync.Mutex
+	paused     map[string]bool
+	unitCancel map[string]context.CancelCauseFunc
+	settings   PFSchedSettings
+	units      map[string]*pfscUnit
+	locks      map[string]chan struct{}
+	touched    map[string]time.Time // 编号 → 最近一次 touched 的时间
+	timer      *time.Timer
+	marked     map[string]bool // 已在 Ubuntu 标过「已停止同步」的编号
+	leftover   []PFRemoteLeftover
 
 	roundMu sync.Mutex
 	baseCtx context.Context
@@ -135,8 +137,12 @@ func NewPFSched(cfg PFSchedConfig) (*PFSched, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	paused, err := pfLoadPaused(cfg.MetaDir)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &PFSched{cfg: cfg, settings: cfg.Settings.filled(), units: map[string]*pfscUnit{}, locks: map[string]chan struct{}{},
+	return &PFSched{cfg: cfg, paused: paused, unitCancel: map[string]context.CancelCauseFunc{}, settings: cfg.Settings.filled(), units: map[string]*pfscUnit{}, locks: map[string]chan struct{}{},
 		touched: map[string]time.Time{}, marked: map[string]bool{}, baseCtx: ctx, cancel: cancel}, nil
 }
 
@@ -284,7 +290,7 @@ func (s *PFSched) PendingTouched() []string {
 func (s *PFSched) dueTouchedLocked(now time.Time) []string {
 	var out []string
 	for c, at := range s.touched {
-		if now.Sub(at) >= s.settings.TouchedDebounce {
+		if !s.paused[c] && now.Sub(at) >= s.settings.TouchedDebounce {
 			out = append(out, c)
 		}
 	}
@@ -540,6 +546,10 @@ func (s *PFSched) RunRound(ctx context.Context, opt PFSchedRoundOptions) *PFSche
 		if len(only) > 0 && !only[rec.Code] {
 			return
 		}
+		if s.IsPaused(rec.Code) {
+			rep.Units = append(rep.Units, PFSchedUnitReport{Code: rec.Code, Rel: rec.Rel, Action: PFSchedActNotDone, Why: "paused", Note: errPFPaused.Error()})
+			return
+		}
 		c := pfscCand{rec: rec, ubRel: ubRel, reqs: reqsBy[rec.Code]}
 		if pu, ok := pollBy[ubRel]; ok {
 			c.ubFP, c.ubUnk = pu.Fingerprint, pu.Summary.Unknown
@@ -783,7 +793,10 @@ func (s *PFSched) runOne(ctx context.Context, c pfscCand, st PFSchedSettings, le
 	if len(fetch) > 0 {
 		in.Priority, in.PriorityPaths = PFRoundPrioUbuntu, fetch
 	}
-	res, err := PFRoundRunUnit(ctx, in)
+	res, err := s.runUnlessPaused(ctx, in)
+	if err == errPFPaused {
+		return &PFRoundResult{Unit: c.rec.Code, Outcome: PFRoundSkipped, Reason: err.Error(), StartedAt: s.cfg.Now(), EndedAt: s.cfg.Now()}, true
+	}
 	if err != nil { // 输入不合格：什么都没做
 		res = &PFRoundResult{Unit: c.rec.Code, Outcome: PFRoundFailed, Reason: err.Error(), StartedAt: s.cfg.Now(), EndedAt: s.cfg.Now()}
 		res.Errors = append(res.Errors, PFRoundError{Code: "bad_input", Message: err.Error()})

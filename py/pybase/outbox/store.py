@@ -1,6 +1,6 @@
 """会话的存储：一个 SQLite 文件（标准库 sqlite3），目录 0700、文件 0600。
 
-三张表（列名是这里定的）：
+五张表（列名是这里定的）：
 
 - ``conversation``：一份会话。id、标题、omlx 一边能看的范围（JSON 路径列表）与它是什么时候填的、从哪来的（窗口 / 终端）、
   终端发起方的名字、两边各自的会话号（接着聊用）、终端里在等转回的那个进程号、建立 / 改动时间。
@@ -8,6 +8,9 @@
   模型、提示词（转回的那条就是转回的话）、回复、状态、错误、来源（窗口 / 终端）与发起方名字、是不是闸门有命中仍然发的、
   这一轮跑完回的会话号、这一轮接着的会话号、建立 / 开跑 / 跑完 / 发起方取走的时间、跑它的进程号、代理的进程号、附带信息（JSON）。
 - ``step``：一轮在跑时代理的每一步（读了哪个文件、搜了什么、中间说的话），逐条追加。
+- ``mask_value`` / ``mask_use``：可还原占位的对照表（xxyi PLAN-outbox-mask.md 第 5 节，:mod:`.review` 读写）。
+  ``mask_value`` 是一份会话里 完整标签 ↔ 原值（会话内两头各自唯一），``mask_use`` 记哪一轮用了哪些标签（查看还原版只认本轮的）。
+  随会话 / 轮级联删除。两张表是后加的（``CREATE TABLE IF NOT EXISTS``）：旧的 v2 库打开时补建，原表、原列、数据和版本号都不动。
 
 每次操作现开一个连接（多线程、多进程各用各的）；写一律 ``BEGIN IMMEDIATE``（:meth:`Store.tx`），状态的判断和修改在同一个事务里，
 两个请求同时改只有一个成。日志模式用 WAL（轮询读和后台写不互相挡）。
@@ -78,6 +81,17 @@ CREATE TABLE IF NOT EXISTS step (
     data TEXT NOT NULL,
     PRIMARY KEY (conv_id, n, k),
     FOREIGN KEY (conv_id, n) REFERENCES round(conv_id, n) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS mask_value (
+  conv_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+  token TEXT NOT NULL, raw TEXT NOT NULL,
+  PRIMARY KEY (conv_id, token), UNIQUE (conv_id, raw)
+);
+CREATE TABLE IF NOT EXISTS mask_use (
+  conv_id TEXT NOT NULL, n INTEGER NOT NULL, token TEXT NOT NULL,
+  PRIMARY KEY (conv_id, n, token),
+  FOREIGN KEY (conv_id, n) REFERENCES round(conv_id, n) ON DELETE CASCADE,
+  FOREIGN KEY (conv_id, token) REFERENCES mask_value(conv_id, token) ON DELETE CASCADE
 );
 """
 

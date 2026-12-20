@@ -178,3 +178,13 @@ run 已自己结束且无残留时只回 `state:"finished"` 不写 cancelled。�
 `task-context-v1` 表示 prepare 记录 context.json，包含完整提交、平台与环境hash；
 任务获得 TESTHOST_CONTEXT_FILE、TESTHOST_OUT_DIR、TESTHOST_REPO_COMMIT 三个保留变量。
 这些变量在项目环境之后注入，不能被项目伪造；旧 prepared 无context仍按旧方式执行。
+
+## Windows x64
+
+按 [WINDOWS.md](WINDOWS.md) 在派活机注册 SSH 目标并执行一次 `push-tool`。在两个仓库的共同父目录执行
+
+```sh
+python3 base/testhost/client.py --host win-testhost run --repo websubmit=websubmit --repo base=base --workdir websubmit --task winclient-test-win
+```
+
+Windows 使用 Python 3.12 venv，跳过 conda 项和 Studio 网关登记。任务可声明 Windows amd64 requirements，客户端在同步前校验真实平台。无目标参数仍派到 Studio。

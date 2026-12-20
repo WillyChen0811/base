@@ -1,7 +1,7 @@
 # Target registry contract v1 (foundation only)
 
 This module parses declarations; it does not install VMs, probe runtime architecture,
-dispatch tasks, enforce host budgets or implement a queue. The client supports an explicit machine-local registry for existing macOS SSH targets:
+dispatch tasks, enforce host budgets or implement a queue. The client supports an explicit machine-local registry for macOS and Windows SSH targets:
 
 `python client.py --targets-file ~/.config/testhost/targets.json --target studio-macos-arm64 run ...`
 
@@ -85,3 +85,12 @@ choosing its control socket, so changing an alias's HostName, User, or Port also
 selects a new connection while keeping the socket filename short.
 A broker authenticated at Ubuntu may also use these options to verify Ubuntu;
 its downstream Studio credentials and host-key verification remain on Ubuntu.
+
+## Windows SSH targets
+
+Use `system: "windows"`, `arch: "amd64"` and `backend: "ssh"`. The client
+accepts `--host win-testhost` as shorthand for the named entry in
+`~/.config/testhost/targets.json`. Windows requires a live ping with
+`is64bit: true`, `processor_architecture: "AMD64"` and `emulated: false`.
+A task requiring Windows fails on a mismatched selection before sync.
+See [WINDOWS.md](WINDOWS.md) for deployment, forwarding and examples.

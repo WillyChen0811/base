@@ -81,7 +81,7 @@ python ../base/testhost/client.py run --repo . --workdir websubmit \
 
 - testhost 从**已提交的代码**里读任务和构建脚本：工作区没提交的改动 Studio 看不到，先提交再派。
 - 同一秒、同一 commit 派两个 run 会撞 run id，并行时一律显式给 `--run-id`。
-- 65.2 上用缺省连接参数即可（钥匙 `~/.ssh/xxyi_testhost`）；别的机器经跳板时用 `--host <ssh 别名>`，接入方式见 [REMOTE.md](REMOTE.md)。
+- 65.2 上用缺省连接参数即可（钥匙 `~/.ssh/xxyi_testhost`）。其他机器按 [接入清单](SERVICE.md) 配置服务，在动作前加 `--host svc-studio`。
 - 跑起来后 Ctrl-C 只停本地等待，`client.py result <run_id> --out-dir <目录>` 事后取回；看进度用 `status <run_id>`。
 
 ### 3. 验收（必须在真 x86_64 上做）

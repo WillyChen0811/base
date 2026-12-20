@@ -62,3 +62,46 @@ python -m pybase.outbox.ask --wait-reply 会话号 [--timeout 秒]
 `CLAUDE_CODE_TMPDIR` 指到本库的空目录。system/init 事件里多出别的工具或带了 MCP 服务就马上停下、这一轮记出错。各项的理由见 claude.py。
 
 子进程都自成进程组，停下 / 超时整组杀。
+
+## 可还原占位（masking / review）
+
+把要发给 Claude 的一段文字里的敏感值换成稳定标签（形如 `<OB:人名:9f32ab17c4d2e081>`，尾部随机、每份会话各自分配），
+用户逐字看过再追加给已有会话的 Claude 一边；回复里的标签只在本机、按轮还原给用户看。规则、名单、识别器都由调用方给。
+
+- `masking.prepare(text, names=…, rules=…, known=…, detect=…) → Plan`：名单和规则先扫，已遮盖处换成临时标记交 `detect`
+  补候选，合并区间后一次换成标签（`known` 里已有的原值用回原标签）。`Plan.masked` 是正文，`counts` 是各类替换次数。
+- `masking.verify(masked, names=…, rules=…, forbidden=…)`：对最终正文复查（名单、标签外的规则命中、已知与当次原值），有残留就拒。
+- `masking.restore(reply, allowed) → (文字, 未知数)`：按 标签 → 原值 单次精确替换，未授权的完整标签原样保留并计数。
+
+```python
+from pybase.outbox import Entity, Rule, restore_round, review_send
+
+n = review_send(box, "<会话号>", "<要发的一段话>",
+                rules=(Rule("编号", r"<编号正则>"),),           # 第一遍的格式规则
+                detect=lambda t: (Entity("人名", "<候选>"),),      # 第二遍：收到的是已遮盖过的文字，回逐字候选
+                confirm=lambda masked, counts: <给用户看完整正文和计数，回 True 才发>,
+                recheck=lambda: <重查开关与配置，变了就抛>)
+# n：新轮号（已入队，后台进程在跑）；None：用户取消。box 要配 Claude 一边、闸门（box.gate）和配置文件
+text, unknown = restore_round(box, "<会话号>", n)            # 只认同会话已跑完的 Claude 轮，只用这一轮用过的标签
+```
+
+- 流程：一致快照（Claude 在跑就拒）→ 闸门清缓存再取名单 → prepare → verify → `confirm` → `recheck` → 闸门再清缓存、verify、
+  原有的发送前检查（不许仍然发送）→ 一个写事务里重查会话（期间有新轮次、被删、Claude 会话号变了都拒）并插入这一轮和对照表
+  → 提交后另起后台进程跑。取消、出错都不留轮次、不留对照表。
+- `confirm` 只收正文和计数，回 `True` 才算（别的真值也是取消）；`recheck` 不通过就抛（可抛带码的 `MaskError`）。
+- 出错一律 `MaskError`，`code` 是固定串，不带原文、命中、路径或底层异常：
+
+| code | 什么时候 |
+|---|---|
+| `bad_input` | 会话号 / 轮号 / 正文不对，没有这份会话，要还原的不是已跑完的 Claude 轮 |
+| `gate_unavailable` | 没配闸门、来源出错或取不到串，名单 / 规则不对 |
+| `detector_failed` | 识别器出错，或给的候选不合规 |
+| `residual` | 复查有残留、标签撞名单、闸门有命中 |
+| `stale` | 确认期间会话变了、配置变了、写库冲突：重做 |
+| `unavailable` | Claude 一边没配或在跑、没有配置文件、其余意外 |
+
+- 对照表只在本机会话库：`mask_value`（一份会话里 完整标签 ↔ 原值，两头各自唯一）、`mask_use`（哪一轮用了哪些标签），
+  随会话 / 轮级联删除；旧的 v2 库打开时补建这两张表，原表和数据不动。
+- 隐私不变量：一轮只存遮盖后的正文，代理收到的就是用户看过的那份；原值和对照表不打印、不写日志，不进一轮的 info / steps、
+  代理的命令行、环境或系统提示，也不进配置文件（配置里可选的 `gate_path` 只是闸门配置文件的路径）。还原只读、不改库，
+  也不影响搜索、`rev`、接着聊和转回发起方。标签仍透露类别和重复关系，语义线索要用户自己看。

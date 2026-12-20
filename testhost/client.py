@@ -333,7 +333,8 @@ def push_repos(tr, repos):
         have = inv.get(n, [])
         if sha in have or any(is_ancestor(p, sha, h) for h in have):
             # 祖先 commit：对象已随某个已同步 tip 在 Mac 裸仓库里，prepare 按 sha 直接 archive，不需要 ref
-            log(f"{n}@{sha[:8]} 测试机上已有")
+            machine = "Windows" if getattr(tr, "windows", False) else "Mac"
+            log(f"{n}@{sha[:8]} {machine} 上已有")
             continue
         data = make_bundle(p, sha, have)
         log(f"同步 {n}@{sha[:8]}（{'增量' if have else '全量'} {len(data) // 1024} KB）")

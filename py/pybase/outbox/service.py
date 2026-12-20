@@ -289,21 +289,29 @@ class Outbox:
         t.start()
 
     def _spawn(self, conv_id: str, n: int) -> None:
-        """另起后台进程跑这一轮（``python -m pybase.outbox.worker``）：调用方退出了它照跑。"""
-        root = str(Path(__file__).resolve().parents[2])                  # pybase 包所在的目录
-        env = dict(os.environ)
-        env["PYTHONPATH"] = os.pathsep.join([root] + [p for p in [env.get("PYTHONPATH", "")] if p])
-        argv = [sys.executable, "-m", "pybase.outbox.worker", "--config", str(self.config_path), conv_id, str(n)]
+        """另起后台进程跑这一轮（``python -m pybase.outbox.worker``）：调用方退出了它照跑。不往外抛。
+
+        只有确定没起进程（起进程这一步本身出错）才把这一轮记出错；进程起来以后的错（记进程号、起收尸线程）一律不标：
+        后台进程可能已经把请求发出去了，这里抢先标出错会让它随后回来的回复落不了库。它自己会记进程号
+        （:meth:`run_detached`），进程没了还标着在跑的由 :meth:`recover` 收拾。"""
         try:
+            root = str(Path(__file__).resolve().parents[2])              # pybase 包所在的目录
+            env = dict(os.environ)
+            env["PYTHONPATH"] = os.pathsep.join([root] + [p for p in [env.get("PYTHONPATH", "")] if p])
+            argv = [sys.executable, "-m", "pybase.outbox.worker", "--config", str(self.config_path), conv_id, str(n)]
             p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  env=env, start_new_session=True, close_fds=True)
-        except OSError as e:
-            self._finish(conv_id, n, AgentResult(ok=False, error="起不了后台进程：%s" % e))
+        except Exception as e:                                   # noqa: BLE001  没起进程：这一轮记出错
+            self._finish(conv_id, n, AgentResult(ok=False, error="起不了后台进程：%s" % (
+                e if isinstance(e, OSError) else type(e).__name__)))
             return
-        with self.store.tx() as c:
-            c.execute("UPDATE round SET runner_pid=? WHERE conv_id=? AND n=? AND status=?",
-                      (p.pid, conv_id, n, R_RUNNING))
-        threading.Thread(target=p.wait, daemon=True).start()            # 跑完收掉（本进程还活着的话）
+        try:
+            with self.store.tx() as c:
+                c.execute("UPDATE round SET runner_pid=? WHERE conv_id=? AND n=? AND status=?",
+                          (p.pid, conv_id, n, R_RUNNING))
+            threading.Thread(target=p.wait, daemon=True).start()        # 跑完收掉（本进程还活着的话）
+        except Exception:                                        # noqa: BLE001  进程已起：不标出错（见上）
+            pass
 
     def run_detached(self, conv_id: str, n: int) -> None:
         """后台进程里跑这一轮（:mod:`.worker` 调）：先把跑它的进程号记成自己，这一轮已不在跑就什么也不做。"""

@@ -8,6 +8,9 @@
 - 形状：``{"data_dir": 库目录, "id_prefix": 会话号前缀, "enabled": 开关, "omlx": OmlxAgent.to_config(),
   "claude": ClaudeAgent.to_config(), "omlx_prompt": 文字（可无，缺省 INVESTIGATE_PROMPT）, "claude_prompt": 文字}``。
   不带闸门（入口不往外发东西；转回给发起方由窗口那边过闸门）、不带任何密钥。
+- 可选 ``"gate_path"``：服务实际用的闸门配置文件的绝对路径（:func:`write_config` 给了非空的才写；只是路径，
+  不写名单、对照表或密钥）。脱敏发送的入口拿它核对自己解析的闸门配置是不是同一份；:func:`outbox_from_config` 不看它
+  （照旧不带闸门），旧的读者忽略它。
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ def config_path(explicit: Optional[str] = None) -> Path:
 
 def write_config(path, *, data_dir: str, id_prefix: str = "", enabled: bool = True, omlx: Optional[OmlxAgent] = None,
                  claude: Optional[ClaudeAgent] = None, omlx_prompt: Optional[str] = None,
-                 claude_prompt: Optional[str] = None) -> Path:
+                 claude_prompt: Optional[str] = None, gate_path: Optional[str] = None) -> Path:
     d = {"data_dir": str(data_dir), "id_prefix": id_prefix, "enabled": bool(enabled),
          "omlx": omlx.to_config() if omlx is not None else None,
          "claude": claude.to_config() if claude is not None else None}
@@ -43,12 +46,15 @@ def write_config(path, *, data_dir: str, id_prefix: str = "", enabled: bool = Tr
         d["omlx_prompt"] = omlx_prompt
     if claude_prompt is not None:
         d["claude_prompt"] = claude_prompt
+    if gate_path:                                       # 非空才写：不给的写出来和以前一模一样
+        d["gate_path"] = str(gate_path)
     p = Path(path)
     files.ensure_private_dir(p.parent)
     return files.write_private(p, json.dumps(d, ensure_ascii=False, indent=1) + "\n")
 
 
 def read_config(path) -> dict:
+    """读配置文件，原样回字典（有 ``gate_path`` 也原样带着，不在这里核对）。"""
     p = Path(path)
     try:
         d = json.loads(p.read_text(encoding="utf-8"))

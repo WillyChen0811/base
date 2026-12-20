@@ -10,6 +10,8 @@
 - :class:`Gate` 与来源 :func:`names_source` / :func:`lines_source` / :func:`static_source`（gate.py）：敏感串闸门。
 - :data:`INVESTIGATE_PROMPT`（prompts.py）：给 omlx 的调查附加提示词缺省文字（``{范围}`` 发出时填）。
 - 命令行：``python -m pybase.outbox.ask``（终端请 omlx 协查，只拿得到用户转回的话；ask.py）；配置文件（config.py）。
+- 可还原占位：:func:`review_send` / :func:`restore_round`（review.py，脱敏后追加给已有会话的 Claude、按轮本机还原），
+  区间与标签见 masking.py（:class:`Rule`、:class:`Entity`、:class:`MaskError`）。
 """
 from __future__ import annotations
 
@@ -18,8 +20,10 @@ from .checks import BadInput, Conflict, GateHits, NotFound, OutboxError, ScopeMi
 from .claude import ClaudeAgent, terminal_model
 from .config import ConfigError, config_path, outbox_from_config, read_config, write_config
 from .gate import Gate, GateUnavailable, hits_in, lines_source, names_source, static_source
+from .masking import Entity, MaskError, Plan, Rule
 from .omlx import OmlxAgent, investigate_argv
 from .prompts import INVESTIGATE_PROMPT, fill_scope
+from .review import restore_round, review_send
 from .service import Outbox
 from .steps import files_read, steps_of
 from .store import (CLAUDE, OMLX, ORIGIN_TERMINAL, ORIGIN_WINDOW, R_DONE, R_FAILED, R_RUNNING, REQUESTER,
@@ -31,6 +35,8 @@ __all__ = [
     "ClaudeAgent", "terminal_model",
     "ConfigError", "config_path", "outbox_from_config", "read_config", "write_config",
     "Gate", "GateUnavailable", "hits_in", "lines_source", "names_source", "static_source",
+    "Entity", "MaskError", "Plan", "Rule",
+    "restore_round", "review_send",
     "OmlxAgent", "investigate_argv",
     "INVESTIGATE_PROMPT", "fill_scope",
     "Outbox",

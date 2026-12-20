@@ -125,10 +125,12 @@ def raiser(exc):
 
 
 def record_launch(box):
+    """记下另起后台进程的启动（review_send 只走这条；窗口那边的 create / send 在本进程线程里跑，不记）。"""
     got, orig = [], box._launch
 
     def launch(cid, n, detach):
-        got.append((cid, n, detach))
+        if detach:
+            got.append((cid, n, detach))
         orig(cid, n, detach)
     box._launch = launch
     return got

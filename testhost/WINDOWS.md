@@ -2,12 +2,12 @@
 
 客户端仍在 Linux 上运行。Windows 入口用 Python 3.12 标准库，能直接收发 Git bundle、tar 和 UTF-8 JSON，且能通过 ctypes 操作 Windows Job Object。PowerShell 5.1 负责启动解释器、查询系统位数和调用 WMI。只给可信开发者开放此账户，SSH 权限允许执行项目代码和更新入口。
 
-## 首次准备
+## 服务方首次准备（65.2）
 
-1. 给虚拟机安装 OpenSSH Server，给构建账户配置授权公钥，默认 shell 设为 Windows PowerShell 5.1。确认非交互会话能找到 x64 Python 3.12、Git、Node 22 和 npm。用 `python -V`、`git --version`、`node -v` 和 `npm.cmd -v` 检查。账户须能用 WMI 创建本机进程。后台任务没有交互桌面。
-2. 在可信控制台用 `ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub` 查看指纹。客户端把候选公钥写到临时文件，逐项核对算法和 SHA256 指纹后才追加到 known_hosts。遇到变更先重新核验。客户端始终使用 StrictHostKeyChecking=yes。
+1. 给虚拟机安装 OpenSSH Server，给构建账户配置 65.2 的下游公钥，使用方公钥只登记在 65.2，默认 shell 设为 Windows PowerShell 5.1。确认非交互会话能找到 x64 Python 3.12、Git、Node 22 和 npm。用 `python -V`、`git --version`、`node -v` 和 `npm.cmd -v` 检查。账户须能用 WMI 创建本机进程。后台任务没有交互桌面。
+2. 在可信控制台用 `ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub` 查看指纹。65.2 把候选公钥写到临时文件，逐项核对算法和 SHA256 指纹后才追加到 known_hosts。遇到变更先重新核验。客户端始终使用 StrictHostKeyChecking=yes。
 3. 给构建账户开放 `C:\build` 写权限，开启 Windows 长路径支持，运行 `git config --global core.longpaths true` 和 `git config --global core.autocrlf false`。确认插电不睡眠。检查 Defender 是否在扫描依赖目录，如确需排除，仅按本机策略处理可信构建目录。
-4. 将以下示例合并到派活端的 `~/.config/testhost/targets.json`，替换主机名、账户和密钥路径。已有注册表保留原 default_target。无参数的客户端仍走 Studio。
+4. 将以下示例合并到 65.2的 `~/.config/testhost/targets.json`，替换主机名、账户和密钥路径。已有注册表保留原 default_target。无参数的客户端仍走 Studio。
 
 ```json
 {
@@ -24,7 +24,7 @@
 }
 ```
 
-## 使用
+## 服务方安装与直连检查
 
 在 base 和 websubmit 的共同父目录执行。先提交，再派活。显式提供 base 可覆盖项目声明里的 main 引用，两个仓库都取当前 HEAD。
 
@@ -37,13 +37,18 @@ python3 base/testhost/client.py --host win-testhost run --repo websubmit=websubm
 
 `push-tool` 首次安装和升级都写到 `%USERPROFILE%\xxyi-testhost\windows.py`。简写等价于 `--targets-file ~/.config/testhost/targets.json --target win-testhost`。只有显式 --host 与本机注册表里的 Windows 目标名完全匹配才启用简写。缺省连接和 TESTHOST_SSH 仍沿用原 SSH 行为。任务可用 `"requirements":{"system":"windows","arch":"amd64"}` 限制平台。客户端只检查选中的目标，声明或实测不符即失败。Windows 跳过网关登记和并发减半逻辑。
 
-远端电脑无法直连虚拟机时，在 Ubuntu 上备好同级检出和本地注册表，通过已核验的 SSH 别名代调。以下命令使用 Ubuntu 上的提交和私钥，产物也先落在 Ubuntu 上。
+在 65.2 按 [REMOTE.md](REMOTE.md) 配置 win 上游和使用方权限。broker 独立读取 broker.json，必须指定 "system":"windows"。前面的 targets.json 只用于管理员直连。
+
+## 使用方配置
+
+按 [接入清单](SERVICE.md) 配置 65.2 服务钥匙、主机公钥、svc-win 别名和本机注册表（broker_target 为 win）。在使用方本机的共同父目录执行，提交和输出都在本机。客户端在 ping 和 run 时核验实测 Windows x64，broker 负责封装 PowerShell 入口。
 
 ```sh
-ssh -o StrictHostKeyChecking=yes ubuntu 'cd ~/work && python3 base/testhost/client.py --host win-testhost run --repo websubmit=websubmit --repo base=base --workdir websubmit --task winclient-test-win'
+python3 base/testhost/client.py --host svc-win ping
+python3 base/testhost/client.py --host svc-win run --repo xxyi=xxyi --env-file tests/windows.json --workdir xxyi --task console-win
+python3 base/testhost/client.py --host svc-win run --repo websubmit=websubmit --repo base=base --workdir websubmit --task winclient-test-win
+python3 base/testhost/client.py --host svc-win run --repo websubmit=websubmit --repo base=base --workdir websubmit --task winclient-build-full-win --out-dir ./win-dist
 ```
-
-若需派发远端电脑自己的提交，可按 [REMOTE.md](REMOTE.md) 转发 Windows SSH 端口。远端电脑自己的注册表使用 `ssh_host` 为 `builder@127.0.0.1`，另填 `ssh_port` 和指向已核验 Windows 主机名的 `ssh_host_key_alias`，使用该电脑自己的授权密钥。
 
 ## 环境和协议
 

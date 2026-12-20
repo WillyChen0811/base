@@ -121,3 +121,88 @@ def test_project_root_link_requires_host_approval_and_children_remain_protected(
     child.symlink_to(sensitive)
     with pytest.raises(VersionError, match="符号链接"):
         store.capture(child)
+
+
+# ---- 新建落盘：最后一次比对之后、落盘之前目标位置冒出文件
+def _race_into(monkeypatch, target, intruder, *names):
+    """在 `names` 这些 os 落盘调用真正动手前，往 `target` 写进别人的字节（只写一次）。"""
+    import pybase.archive.versions as v
+
+    for name in names:
+        real = getattr(v.os, name)
+
+        def racing(src, dst, *a, _real=real, **k):
+            if Path(dst) == target and not target.exists():
+                target.write_bytes(intruder)
+            return _real(src, dst, *a, **k)
+        monkeypatch.setattr(v.os, name, racing)
+
+
+def _new_file_world(tmp_path):
+    project = tmp_path / "proj"
+    (project / "docs").mkdir(parents=True)
+    store = open_version_store(project)
+    staged = tmp_path / "staged.txt"
+    staged.write_bytes(b"rendered bytes")
+    return store, project / "docs" / "new.txt", staged
+
+
+def _landing_leftovers(folder):
+    return [p.name for p in folder.iterdir() if p.name.startswith(".version-land-")]
+
+
+@pytest.mark.parametrize("expected", ["", None])
+def test_new_file_landing_never_overwrites_a_file_created_after_the_check(tmp_path, monkeypatch, expected):
+    from pybase.archive.versions import VersionConflict
+
+    store, target, staged = _new_file_world(tmp_path)
+    intruder = b"someone else's bytes"
+    _race_into(monkeypatch, target, intruder, "link", "replace")
+    with pytest.raises(VersionConflict):
+        store.replace(target, staged, source="export", expected_sha256=expected)
+    assert target.read_bytes() == intruder                       # 外来字节一个不动
+    assert _landing_leftovers(target.parent) == []
+    event = store.events()[0]
+    assert event["status"] == "aborted" and event["path"] == "docs/new.txt"   # 这次的准备收了尾，不挂着待核对
+
+
+def test_new_file_landing_falls_back_to_exclusive_create_without_hard_links(tmp_path, monkeypatch):
+    import errno
+
+    import pybase.archive.versions as v
+    from pybase.archive.versions import VersionConflict
+
+    def no_links(src, dst):
+        raise OSError(errno.EPERM, "hard links not supported here")
+    monkeypatch.setattr(v.os, "link", no_links)
+
+    store, target, staged = _new_file_world(tmp_path)
+    got = store.replace(target, staged, source="export", expected_sha256="")
+    assert got["changed"] is True and target.read_bytes() == b"rendered bytes"
+    assert _landing_leftovers(target.parent) == []
+
+    # 退路上同样不覆盖：独占创建撞上已有文件就按冲突停
+    other = target.with_name("other.txt")
+    intruder = b"created meanwhile"
+    real_open = v.os.open
+
+    def racing_open(path, flags, *a, **k):
+        if Path(path) == other and not other.exists():
+            other.write_bytes(intruder)
+        return real_open(path, flags, *a, **k)
+    monkeypatch.setattr(v.os, "open", racing_open)
+    with pytest.raises(VersionConflict):
+        store.replace(other, staged, source="export", expected_sha256="")
+    assert other.read_bytes() == intruder and _landing_leftovers(target.parent) == []
+
+
+def test_new_file_and_overwrite_still_land(tmp_path):
+    store, target, staged = _new_file_world(tmp_path)
+    got = store.replace(target, staged, source="export", expected_sha256="")
+    assert got["changed"] is True and target.read_bytes() == b"rendered bytes"
+    assert target.stat().st_nlink == 1 and _landing_leftovers(target.parent) == []   # 不留第二个名字
+    staged.write_bytes(b"second render")
+    current = hashlib.sha256(target.read_bytes()).hexdigest()
+    got = store.replace(target, staged, source="export", expected_sha256=current)
+    assert got["changed"] is True and target.read_bytes() == b"second render"
+    assert got["previous_version"] and Path(got["previous_version"]["snapshot_path"]).read_bytes() == b"rendered bytes"

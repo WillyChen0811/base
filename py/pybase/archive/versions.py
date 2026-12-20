@@ -2,7 +2,8 @@
 
 The project-local SQLite ledger is authoritative; its JSON export travels with
 snapshots and permits rebuilding a missing ledger. Working paths are relative so
-moving a complete project does not change file identities. No hard links.
+moving a complete project does not change file identities. No hard links
+(new files are landed exclusively via a transient link whose temporary name is removed at once).
 
 不变量：所有版本（含正位上那一版）都在库里，正位文件只是选中那一版的一份拷贝，
 所以覆盖永远不会丢东西（覆盖前 `ensure_stored()`/`_capture_locked()` 一句即可）。
@@ -141,6 +142,34 @@ def is_managed(path, *, allow_project_link=None, is_project_layout=None):
         return open_version_store(folder, allow_project_link=allow_project_link).contains(path)
     except Exception as exc:
         raise VersionError(f"无法确认文档保护状态，已停止清理：{exc}") from exc
+
+
+def _land_exclusive(tmp, path):
+    """把写好的 `tmp` 落到原本空着的 `path`；`path` 已存在就抛 FileExistsError，什么都不改。
+
+    先用硬链接：要么整份出现、要么不动，成功后删掉临时名（不留第二个名字）。所在文件系统
+    不支持硬链接时退回独占创建（O_EXCL）再拷内容，写一半出错就删掉自己建的那份。"""
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as out, open(tmp, "rb") as src:
+                shutil.copyfileobj(src, out)
+                out.flush()
+                os.fsync(out.fileno())
+            shutil.copymode(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            raise
+        os.unlink(tmp)
+        return
+    os.unlink(tmp)
 
 
 class VersionStore:
@@ -753,10 +782,29 @@ class VersionStore:
                 if (self._digest(path) if path.is_file() else "") != current:
                     raise VersionConflict("原文件在操作期间已改变，已停止覆盖")
                 self._safe(path)
-                os.replace(tmp, path)
+                if current:
+                    os.replace(tmp, path)
+                else:
+                    # 正位原本是空的（新建）：比对之后才出现的文件不是要覆盖的那份。
+                    # 用"目标已存在就失败"的方式落盘，撞上了按冲突停，不碰别人的字节
+                    try:
+                        _land_exclusive(tmp, path)
+                    except FileExistsError:
+                        raise VersionConflict("目标位置在操作期间出现了文件，已停止写入") from None
                 db.execute("UPDATE versions SET state='complete' WHERE id=?", (new["id"],))
                 db.execute("UPDATE events SET status='complete',message='已写入并留存版本' WHERE id=?", (event_id,))
                 self._flush(db, True)
+            except VersionConflict:
+                # 落盘之前就停了，正位没动：这次准备的版本作废、事件收尾（收尾失败也照样报冲突，
+                # 下次打开 `_recover()` 会按现场字节核对）
+                try:
+                    db.execute("UPDATE versions SET state='aborted' WHERE id=?", (new["id"],))
+                    db.execute("UPDATE events SET status='aborted',message='写入前目标已改变，未写入' WHERE id=?",
+                               (event_id,))
+                    self._flush(db, True)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
             except Exception as exc:
                 # Prepared state is durable. The next open reconciles actual
                 # bytes; never roll back over an external writer's new content.

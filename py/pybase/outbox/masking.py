@@ -7,7 +7,9 @@
 - :func:`verify`：对最终正文复查（名单、规则、已知原值与当次原值），有残留抛 ``MaskError("residual")``。
 - :func:`restore`：按给定的标签 → 原值表单次精确替换，未知标签原样保留并计数。
 
-标签形如 ``<OB:人名:9f32ab17c4d2e081>``：类别取 :data:`KINDS`，尾部 ``secrets.token_hex(8)``。
+标签形如 ``<OB:PER:9f32ab17c4d2e081>``：类别段是 :data:`KIND_CODES` 里该类别的大写 ASCII 码（不用中文类别词，
+免得名单里有「单位」「人名」这类词时每个标签都撞名单），尾部 ``secrets.token_hex(8)``。
+早先按中文类别写的旧标签（``<OB:人名:…>``）照认：可复用、可还原、复查时当标签跳过。
 对照表、原值不打印、不写日志，异常只带固定的 ``code``。
 
 区间算法（PLAN 4.1–4.3）：
@@ -38,6 +40,9 @@ MASK_MARK = "【已遮盖】"
 TEXT_MAX = 4096                     # 输入上限（Unicode 码点）
 KINDS = ("名单", "编号", "手机", "证件", "邮箱", "IP", "用户名", "人名", "单位", "组合")
 ERROR_CODES = ("bad_input", "gate_unavailable", "detector_failed", "residual", "stale", "unavailable")
+# 新标签类别段用的码（类别 → 码，一一对应）；计数、规则、识别器仍用中文类别
+KIND_CODES: Dict[str, str] = {"名单": "LST", "编号": "COD", "手机": "TEL", "证件": "IDN", "邮箱": "EML", "IP": "IP",
+                              "用户名": "USR", "人名": "PER", "单位": "ORG", "组合": "MIX"}
 
 
 class MaskError(ValueError):
@@ -81,7 +86,8 @@ _P_RULE, _P_LITERAL, _P_DETECT = 0, 1, 2        # 同一区间被几处完整覆
 _COMBO = "组合"
 _DETECT_KINDS = frozenset(k for k in KINDS if k != _COMBO)
 _TOKEN_TRIES = 64
-_TAG_LEN = len(TAG_PREFIX) + max(len(k) for k in KINDS) + 1 + 16 + 1   # 最长标签的码点数
+_SEG_KIND = {**{k: k for k in KINDS}, **{c: k for k, c in KIND_CODES.items()}}   # 标签类别段 → 类别（新码、旧中文都认）
+_TAG_LEN = len(TAG_PREFIX) + max(len(s) for s in _SEG_KIND) + 1 + 16 + 1   # 最长标签的码点数
 
 _Span = Tuple[int, int, int, int, str]
 _Compiled = Tuple["re.Pattern[str]", int, Optional[Callable[[str], bool]], str, int]
@@ -228,7 +234,7 @@ def _settle(text: str, spans: Set[_Span], compiled: Sequence[_Compiled]) -> List
 
 
 def _check_known(known) -> Dict[str, str]:
-    """已有对照（原值 → 完整标签）：标签格式、类别要对，标签和随机尾都不重复；不对 → bad_input。"""
+    """已有对照（原值 → 完整标签）：标签格式、类别段（新码或旧中文类别）要对，标签和随机尾都不重复；不对 → bad_input。"""
     if not isinstance(known, dict):
         raise _fail("bad_input") from None
     tags, hexes = set(), set()
@@ -236,7 +242,7 @@ def _check_known(known) -> Dict[str, str]:
         if not isinstance(raw, str) or not raw or not isinstance(tag, str):
             raise _fail("bad_input") from None
         m = TAG_RE.fullmatch(tag)
-        if (m is None or m.group(1) not in KINDS or tag in tags or m.group(2) in hexes
+        if (m is None or m.group(1) not in _SEG_KIND or tag in tags or m.group(2) in hexes
                 or TAG_PREFIX in raw or MASK_MARK in raw or "\x00" in raw):
             raise _fail("bad_input") from None
         tags.add(tag)
@@ -245,17 +251,19 @@ def _check_known(known) -> Dict[str, str]:
 
 
 def _kind_of(tag: str) -> str:
-    return TAG_RE.fullmatch(tag).group(1)              # type: ignore[union-attr]  调用前都校验过
+    """标签的中文类别：新码（PER…）与旧中文类别段都认。调用前都校验过格式。"""
+    return _SEG_KIND[TAG_RE.fullmatch(tag).group(1)]   # type: ignore[union-attr]
 
 
 def _new_tag(kind: str, used_hex: Set[str], short_names: Sequence[str]) -> str:
-    """新标签：随机尾与本会话已有的或本次已发的相同、或标签里含名单串，都重取；取不到 → residual / unavailable。"""
+    """新标签（类别段用 ASCII 码）：随机尾与本会话已有的或本次已发的相同、或标签里含名单串，都重取；
+    取不到 → residual / unavailable。"""
     hit_name = False
     for _ in range(_TOKEN_TRIES):
         hx = secrets.token_hex(8)
         if not isinstance(hx, str) or hx in used_hex:
             continue
-        tag = "%s%s:%s>" % (TAG_PREFIX, kind, hx)
+        tag = "%s%s:%s>" % (TAG_PREFIX, KIND_CODES[kind], hx)
         if TAG_RE.fullmatch(tag) is None:
             continue
         if any(n in tag for n in short_names):
@@ -287,10 +295,10 @@ def _detect(detect: Callable[[str], Tuple[Entity, ...]], view: str) -> List[Tupl
 
 
 def _outside(masked: str) -> List[str]:
-    """标签外的各段文字：只跳过格式完整、类别在 KINDS 里的标签，两侧文字原样保留。"""
+    """标签外的各段文字：只跳过格式完整、类别段是新码或旧中文类别的标签，两侧文字原样保留。"""
     segs, pos = [], 0
     for m in TAG_RE.finditer(masked):
-        if m.group(1) not in KINDS:                     # 不是程序会生成的标签：留在段里，后面按保留前缀拒
+        if m.group(1) not in _SEG_KIND:                 # 不是程序会生成的标签：留在段里，后面按保留前缀拒
             continue
         segs.append(masked[pos:m.start()])
         pos = m.end()

@@ -10,8 +10,8 @@ import pytest
 
 from pybase.outbox import masking
 from pybase.outbox.checks import PROMPT_MAX
-from pybase.outbox.masking import (MASK_MARK, TAG_RE, TEXT_MAX, Entity, MaskError, Plan, Rule, prepare, restore,
-                                   verify)
+from pybase.outbox.masking import (KIND_CODES, KINDS, MASK_MARK, TAG_RE, TEXT_MAX, Entity, MaskError, Plan, Rule,
+                                   prepare, restore, verify)
 
 # 测试自带的合成规则（真实规则由调用方给，base 不带缺省）
 PHONE = Rule("手机", r"(?<!\d)1[3-9]\d{9}(?!\d)")
@@ -37,7 +37,16 @@ class Recorder:
         return self.entities
 
 
+CODE_KIND = {c: k for k, c in KIND_CODES.items()}
+
+
 def kind(tag):
+    """标签的中文类别：新标签的类别段是 ASCII 码，旧标签是中文类别。"""
+    seg = TAG_RE.fullmatch(tag).group(1)
+    return CODE_KIND.get(seg, seg)
+
+
+def seg_of(tag):
     return TAG_RE.fullmatch(tag).group(1)
 
 
@@ -80,6 +89,7 @@ def test_mask_overlap_repeat_and_roundtrip():
     }
     assert plan.counts == {"组合": 2, "名单": 2, "人名": 2, "手机": 1, "编号": 2}
     assert len(set(T.values())) == len(T)
+    assert all(seg_of(t) == KIND_CODES[kind(t)] for t in T.values())       # 新标签类别段用 ASCII 码
     assert {"星河甲", "甲工坊", "月岚", "月岚丁", "啦啦", "虞小禾", "13912345678", "ZX123456", "ZX654321",
             "星河甲工坊", "啦啦啦"} <= plan.forbidden
 
@@ -138,9 +148,10 @@ def test_mask_rejects_spoof_residue_and_collision(monkeypatch):
     assert v(tag + "13912345678", rules=(PHONE,)) == "residual"
     assert v("13912345678" + tag, rules=(PHONE,)) == "residual"
     verify("前<OB:人名:a13912345678abcd>后", names=frozenset(), rules=(PHONE,), forbidden=())   # 标签里的不算
+    verify("前<OB:PER:a13912345678abcd>后", names=frozenset(), rules=(PHONE,), forbidden=())   # 新旧两种都认
     verify("前" + tag + "后", names=frozenset({"星河甲"}), rules=(PHONE,), forbidden=["虞小禾"])
     for broken in ("<OB:人名:9f32ab17c4d2e08>", "<OB:秘密:9f32ab17c4d2e081>", "<OB:人名:9F32AB17C4D2E081>",
-                   "前<OB:后"):
+                   "前<OB:后", "<OB:XYZ:9f32ab17c4d2e081>", "<OB:per:9f32ab17c4d2e081>"):
         assert v(broken) == "residual"
     assert v("前" + MASK_MARK + "后") == "residual"
     assert v("前" + tag + "后", names=frozenset({"c4d2e0"})) == "residual"            # 标签撞名单
@@ -149,7 +160,7 @@ def test_mask_rejects_spoof_residue_and_collision(monkeypatch):
     assert v("  ") == "bad_input"
 
     # 标签固定部分撞名单：重取也躲不开 → residual；复用的旧标签撞上新名单 → residual
-    assert code_of(prepare, "联系人：虞小禾。", names=frozenset({"OB:人名"}), rules=(CONTACT,), known={},
+    assert code_of(prepare, "联系人：虞小禾。", names=frozenset({"OB:PER"}), rules=(CONTACT,), known={},
                    detect=none) == "residual"
     old = {"虞小禾": "<OB:人名:00000000000000aa>"}
     assert code_of(prepare, "虞小禾到了", names=frozenset({"000000aa"}), rules=(), known=old,
@@ -166,8 +177,8 @@ def test_mask_rejects_spoof_residue_and_collision(monkeypatch):
     monkeypatch.setattr(masking.secrets, "token_hex", fake_hex)
     plan = prepare("虞小禾和星河甲去纸月社", names=frozenset({"beef", "星河甲"}), rules=(), known=old,
                    detect=Recorder(Entity("单位", "纸月社")))
-    assert dict(plan.used) == {"虞小禾": "<OB:人名:00000000000000aa>", "星河甲": "<OB:名单:1111111111111111>",
-                               "纸月社": "<OB:单位:2222222222222222>"}
+    assert dict(plan.used) == {"虞小禾": "<OB:人名:00000000000000aa>", "星河甲": "<OB:LST:1111111111111111>",
+                               "纸月社": "<OB:ORG:2222222222222222>"}
     monkeypatch.setattr(masking.secrets, "token_hex", lambda n: "00000000000000aa")
     assert code_of(prepare, "星河甲", names=frozenset({"星河甲"}), rules=(), known=old,
                    detect=none) == "unavailable"
@@ -293,3 +304,36 @@ def test_mask_accept_and_config_errors():
                   {"甲": "<OB:秘密:0000000000000001>"}, [("甲", "<OB:人名:0000000000000001>")]):
         assert code_of(prepare, "随便一句", names=frozenset(), rules=(), known=known, detect=none) == "bad_input"
     assert code_of(verify, "随便一句", names=frozenset(), rules=(), forbidden="甲") == "bad_input"
+
+
+def test_mask_kind_words_in_names_pass():
+    """名单里有「单位」「手机」「用户」「人名」等类别词：新标签类别段是 ASCII 码，不会因此撞名单，照常能发。"""
+    names = frozenset(set(KINDS) | {"用户", "星河甲"})
+    text = "联系人：虞小禾，电话13912345678，路径 /home/虚构用户/文档，抄送纸月社，另有星河甲。"
+    plan = prepare(text, names=names, rules=(CONTACT, PHONE, HOME), known={},
+                   detect=Recorder(Entity("单位", "纸月社")))
+    T = dict(plan.used)
+    assert {r: kind(t) for r, t in T.items()} == {"虞小禾": "人名", "13912345678": "手机", "虚构用户": "用户名",
+                                                  "纸月社": "单位", "星河甲": "名单"}
+    assert plan.counts == {"人名": 1, "手机": 1, "用户名": 1, "单位": 1, "名单": 1}
+    verify(plan.masked, names=names, rules=(CONTACT, PHONE, HOME), forbidden=plan.forbidden)
+    assert restore(plan.masked, back(plan)) == (text, 0)
+
+
+def test_mask_old_chinese_tags_reused_and_restored():
+    """早先按中文类别写的旧标签照认：复用原标签、计数归回中文类别、复查跳过、能还原；新值用新码。"""
+    old = {"虞小禾": "<OB:人名:00000000000000aa>", "纸月社": "<OB:单位:00000000000000bb>"}
+    text = "虞小禾去纸月社见星河甲"
+    plan = prepare(text, names=frozenset({"星河甲"}), rules=(), known=old, detect=none)
+    T = dict(plan.used)
+    assert T["虞小禾"] == old["虞小禾"] and T["纸月社"] == old["纸月社"]
+    assert seg_of(T["星河甲"]) == "LST"
+    assert plan.counts == {"人名": 1, "单位": 1, "名单": 1}
+    assert plan.masked == old["虞小禾"] + "去" + old["纸月社"] + "见" + T["星河甲"]
+    verify(plan.masked, names=frozenset({"星河甲"}), rules=(), forbidden=plan.forbidden)
+    assert restore(plan.masked, back(plan)) == (text, 0)
+    # 新旧标签混在同一会话的对照里也收；旧标签随机尾撞上新名单仍拒（不改历史映射）
+    mixed = dict(old, 星河甲=T["星河甲"])
+    assert dict(prepare(text, names=frozenset({"星河甲"}), rules=(), known=mixed, detect=none).used) == mixed
+    assert code_of(prepare, text, names=frozenset({"星河甲", "000000bb"}), rules=(), known=old,
+                   detect=none) == "residual"

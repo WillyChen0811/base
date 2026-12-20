@@ -39,7 +39,7 @@ Host svc-studio svc-win
 }
 ```
 
-5. 在本机同级检出 base、xxyi、websubmit，先提交要测试的改动。在共同父目录执行。可设置 TESTHOST_AWAKE_URL=off 关闭可选的 Studio 网关登记，无需另领网关钥匙。
+5. 在本机同级检出 base、xxyi、websubmit，先提交要测试的改动。在共同父目录执行。Studio 不睡眠由 65.2 服务自己向本机网关登记（每个使用方一份租约，请求期间续期，最后一次请求后 3 分钟失效），使用方不登记、也不需要网关钥匙。
 
 ```sh
 python3 base/testhost/client.py --host svc-studio ping

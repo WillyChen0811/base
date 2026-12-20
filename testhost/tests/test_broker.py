@@ -171,3 +171,57 @@ def test_service_windows_alias_checks_runtime(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(client.Transport, 'call', call)
     assert client.main(['--host', 'service-win', 'ping']) == 3
     assert 'Windows x64' in capsys.readouterr().err
+
+
+def test_awake_lease_only_for_studio_upstreams():
+    studio = {'host': 'svc@studio', 'key': '/k', 'known_hosts': '/kh'}
+    assert isinstance(broker.awake_hold(studio, 'client-a'), broker.LeaseHold)
+    assert broker.awake_hold({**studio, 'system': 'windows'}, 'client-a') is None
+    assert broker.awake_hold({**studio, 'awake': False}, 'client-a') is None
+    assert isinstance(broker.awake_hold({**studio, 'system': 'windows', 'awake': True}, 'c'), broker.LeaseHold)
+    hold = broker.awake_hold(studio, 'client-a')
+    assert hold.id == 'broker-client-a' and hold.urls == [broker.AWAKE_URL] and hold.key == ''
+
+
+def test_awake_config_must_be_boolean(tmp_path):
+    path = tmp_path / 'broker.json'
+    path.write_text(json.dumps({'host': 'svc@studio', 'key': '/k', 'known_hosts': '/kh', 'awake': 'yes'}))
+    with pytest.raises(broker.BrokerError):
+        broker.load_config(path)
+
+
+def test_lease_renews_without_release(monkeypatch):
+    calls = []
+    hold = broker.LeaseHold('client-a')
+    monkeypatch.setattr(hold, '_req', lambda url, method, path, body=None: calls.append((method, path, body)) or {})
+    with hold:
+        pass
+    assert [c[0] for c in calls] == ['POST']
+    assert calls[0][2]['id'] == 'broker-client-a' and calls[0][2]['service'] == 'testhost'
+
+
+def test_studio_relay_runs_under_lease_and_keeps_exit_status(tmp_path, monkeypatch):
+    path = tmp_path / 'svc.json'
+    route = {'host': 'svc@studio', 'key': '/k', 'known_hosts': '/kh'}
+    path.write_text(json.dumps({'targets': {'studio': route, 'win': {**route, 'system': 'windows'}},
+                                'clients': {'c1': ['studio', 'win']}}))
+    events = []
+
+    class Hold:
+        def __enter__(self):
+            events.append('hold')
+
+        def __exit__(self, *exc):
+            events.append('done')
+
+    monkeypatch.setattr(broker, 'awake_hold', lambda r, c: Hold() if r.get('system', 'darwin') == 'darwin' else None)
+    monkeypatch.setattr(broker, 'relay_argv', lambda r, action: ['ssh', r.get('system', 'darwin'), action])
+    monkeypatch.setattr(broker.subprocess, 'call', lambda argv: events.append(argv) or 7)
+    monkeypatch.setattr(broker.os, 'execvp', lambda f, argv: events.append(('exec', argv)))
+    monkeypatch.setenv('SSH_ORIGINAL_COMMAND', 'target studio ping')
+    assert broker.main(['--config', str(path), '--client', 'c1']) == 7
+    assert events == ['hold', ['ssh', 'darwin', 'ping'], 'done']
+    events.clear()
+    monkeypatch.setenv('SSH_ORIGINAL_COMMAND', 'target win ping')
+    broker.main(['--config', str(path), '--client', 'c1'])
+    assert events == [('exec', ['ssh', 'windows', 'ping'])]

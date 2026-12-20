@@ -31,3 +31,10 @@ restrict,command="/usr/bin/python3 -B /home/chenwy/.xxyi-testservice/base/testho
 客户端发送 `target <目标名> <testhost 动作及参数>`。broker 只接受已登记且对该身份开放的目标，校验动作并重新引用参数。路由和凭据只能来自服务方配置。Windows 的 PowerShell 包装和 windows.py 安装由 broker 生成。SSH 原样转发二进制、错误流与退出码，broker 配置或请求错误返回 3。
 
 只授权可信开发者。授权包含执行提交的代码、读取目标上的运行结果、清理共享缓存以及 push-tool 更新入口的能力。同一目标上的任务没有按使用方隔离。使用方无需接入下游 SSH 或配置 ProxyJump。
+
+## Studio 不睡眠
+
+目标是 Studio（`system` 为 darwin，或显式 `"awake": true`）时，broker 在转发期间向 65.2 本机网关 `http://127.0.0.1:18192` 登记
+不睡眠（服务名 `testhost`，本机入口不要钥匙），每个 clients 标识一份租约 `broker-<标识>`：请求期间每分钟续 3 分钟，结束不释放，
+所以 run 每 15 秒一次的 status 轮询能把租约连起来，最后一次请求后 3 分钟自然失效。Windows 目标不登记；某个目标不想登记写 `"awake": false`。
+使用方客户端对带 `broker_target` 的目标不再自己登记，因此不需要网关钥匙。网关不可用时 broker 只在错误流提示一次，不影响转发。

@@ -50,6 +50,7 @@ python client.py media clean <哈希> | --older-than <天>
 - 不睡眠登记（`awake.py`）：除自测外每条命令执行期间向 omlx 网关的不睡眠管理登记服务 `testhost`（每分钟续 3 分钟，结束释放；被杀最多 3 分钟后失效），
   网关据此让 Studio 不睡（见 go/README.md「omlxgw」的 `awake`）。地址缺省先试 `http://127.0.0.1:18192`，再试 `TESTHOST_AWAKE_FALLBACK`（缺省 `http://192.168.65.2:18192`，
   网关的带钥匙入口）；`TESTHOST_AWAKE_URL` 指定（逗号分隔，`off` 关掉）。钥匙读 `TESTHOST_AWAKE_KEY`（缺省 `~/.omlx-agent/key.txt`）。登记不上只提示一次，不影响命令本身。
+  经 65.2 测试服务（注册表目标带 `broker_target`）时客户端不登记，由 broker 在 65.2 上替使用方登记（见 [REMOTE.md](REMOTE.md)）。
 
 ## 环境描述（testhost.json）
 

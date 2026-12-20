@@ -870,7 +870,8 @@ def main(argv=None, transport_factory=None):
         except (TargetError, THError) as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 3
-        if tr.windows:
+        if tr.windows or tr.broker_target:
+            # Windows never sleeps through the gateway; a broker holds Studio awake itself.
             return _main(a, lambda _: tr)
         factory = lambda _: tr
     # 用 Studio 期间向网关的不睡眠管理登记；自测（假传输、TESTHOST_LOCAL）不登记

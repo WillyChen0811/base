@@ -6,9 +6,13 @@ import os
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import sys
 
 from client import Transport, THError
+from awake import AwakeHold
+
+AWAKE_URL = 'http://127.0.0.1:18192'  # broker 跑在 Ubuntu 上：网关本机入口，不要钥匙
 
 
 class BrokerError(ValueError):
@@ -75,11 +79,13 @@ def command_line(command):
 
 
 def upstream(data):
-    allowed = {'host', 'key', 'port', 'host_key_alias', 'known_hosts', 'system'}
+    allowed = {'host', 'key', 'port', 'host_key_alias', 'known_hosts', 'system', 'awake'}
     if not isinstance(data, dict) or set(data) - allowed:
         raise BrokerError('invalid broker configuration fields')
     if data.get('system', 'darwin') not in ('darwin', 'windows'):
         raise BrokerError('invalid upstream system')
+    if 'awake' in data and type(data['awake']) is not bool:
+        raise BrokerError('awake must be boolean')
     for key in ('host', 'key', 'known_hosts'):
         if not isinstance(data.get(key), str) or not data[key]:
             raise BrokerError('broker configuration requires ' + key)
@@ -132,6 +138,29 @@ def route_request(config, client, command):
     return config['targets'][target], action
 
 
+class LeaseHold(AwakeHold):
+    """Broker-side Studio awake lease: renewed while one request runs, never released early.
+
+    Each protocol action is its own SSH request (a run is polled every 15 s), so the
+    lease shared by one client identity bridges the gaps and lapses 3 minutes after
+    that client's last request. Consumers need no gateway key of their own."""
+
+    def __init__(self, client):
+        super().__init__(f'testhost broker {client or "legacy"}', urls=[AWAKE_URL], key='')
+        self.id = f'broker-{client or "legacy"}'
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        return False
+
+
+def awake_hold(route, client):
+    """Studio (darwin) upstreams keep the machine awake via the local gateway by default."""
+    if not route.get('awake', route.get('system', 'darwin') == 'darwin'):
+        return None
+    return LeaseHold(client)
+
+
 def relay_argv(config, command):
     canonical = command_line(command)
     tr = Transport(config['host'], config['key'], port=config.get('port'),
@@ -151,9 +180,14 @@ def main(argv=None):
         config = load_config(a.config)
         route, action = route_request(config, a.client, os.environ.get('SSH_ORIGINAL_COMMAND', ''))
         argv = relay_argv(route, action)
-        # exec preserves stdin/stdout/stderr (including large binary streams) and
-        # the upstream SSH exit status; no Python buffers, temporary tar or shell.
-        os.execvp(argv[0], argv)
+        hold = awake_hold(route, a.client)
+        if hold is None:
+            # exec preserves stdin/stdout/stderr (including large binary streams) and
+            # the upstream SSH exit status; no Python buffers, temporary tar or shell.
+            os.execvp(argv[0], argv)
+        with hold:
+            # ssh inherits the same descriptors, so streams are still not buffered here.
+            return subprocess.call(argv)
     except (OSError, ValueError, THError) as e:
         print(json.dumps({'success': False, 'code': 'broker_error', 'message': str(e)}), file=sys.stderr)
         return 3

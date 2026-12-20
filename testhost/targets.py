@@ -63,9 +63,11 @@ def validate_registry(data):
         t = dict(target)
         if t.get('backend') not in ('ssh', 'local') or not isinstance(t.get('host_id'), str) or t['host_id'] not in hosts:
             raise TargetError('unknown backend or host_id')
-        if t.get('system') not in ('darwin', 'linux'):
+        if t.get('system') not in ('darwin', 'linux', 'windows'):
             raise TargetError('unsupported runtime system')
         t['arch'] = arch_name(t.get('arch'))
+        if t['system'] == 'windows' and (t['arch'] != 'amd64' or t['backend'] != 'ssh'):
+            raise TargetError('Windows requires an amd64 SSH target')
         if type(t.get('emulated', False)) is not bool:
             raise TargetError('emulated must be boolean')
         t.setdefault('emulated', False)
@@ -120,14 +122,14 @@ def check_requirements(target, requirements, *, runtime=None):
     if 'native' in requirements and type(requirements['native']) is not bool:
         raise TargetError('native must be boolean')
     actual = runtime if runtime is not None else target
-    if requirements.get('system') is not None and requirements['system'] not in ('darwin', 'linux'):
+    if requirements.get('system') is not None and requirements['system'] not in ('darwin', 'linux', 'windows'):
         raise TargetError('unsupported required system')
     if requirements.get('system') is not None and requirements['system'] != actual.get('system'):
         raise TargetError('runtime system mismatch')
     if 'arch' in requirements and arch_name(requirements['arch']) != arch_name(actual.get('arch')):
         raise TargetError('runtime architecture mismatch')
     if requirements.get('native'):
-        if (not isinstance(runtime, dict) or runtime.get('system') not in ('darwin', 'linux')
+        if (not isinstance(runtime, dict) or runtime.get('system') not in ('darwin', 'linux', 'windows')
                 or runtime.get('arch') not in ('arm64', 'aarch64', 'amd64', 'x86_64')
                 or runtime.get('emulated') is not False):
             raise TargetError('native execution requires verified runtime proof')
@@ -143,7 +145,7 @@ def cache_namespace(runtime):
     system = runtime.get('system')
     arch = arch_name(runtime.get('arch'))
     emulated = runtime.get('emulated')
-    if system not in ('darwin', 'linux') or type(emulated) is not bool:
+    if system not in ('darwin', 'linux', 'windows') or type(emulated) is not bool:
         raise TargetError('incomplete runtime identity')
     image = runtime.get('image')
     if image is not None and (not isinstance(image, str) or not image):

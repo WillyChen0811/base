@@ -3,6 +3,7 @@
 只用标准库，调 ssh/git 子进程。用法见 README.md。"""
 import argparse
 import ast
+import base64
 import hashlib
 import json
 import re
@@ -38,6 +39,8 @@ class THError(Exception):
 
 
 class Transport:
+    windows = False
+
     """经 ssh 调测试机入口；TESTHOST_LOCAL=<假 TH 目录> 时直接本机执行入口（自测用）。"""
 
     def __init__(self, host, key, *, port=None, host_key_alias=None, known_hosts=None):
@@ -72,6 +75,21 @@ class Transport:
                                            self.host_key_alias, self.known_hosts]).encode()
                                 + b"\0" + resolved.stdout).hexdigest()[:32]
         argv += ["-o", f"ControlPath={ctl}/cm-{policy}"]
+        if self.windows:
+            # PowerShell never parses user arguments or pipes binary streams.
+            if cmd == "update":
+                bootstrap = (
+                    "import sys,os,uuid;from pathlib import Path;"
+                    "d=Path.home()/\"xxyi-testhost\";d.mkdir(exist_ok=True);"
+                    "p=d/uuid.uuid4().hex;b=sys.stdin.buffer.read();compile(b,str(p),\"exec\");"
+                    "p.write_bytes(b);p.replace(d/\"windows.py\");"
+                    "import json;print(json.dumps(dict(success=True,message=\"installed\")))"
+                )
+                cmd = "python -X utf8 -c '" + bootstrap.replace('"', chr(92) + '"') + "'"
+            else:
+                token = base64.b64encode(cmd.encode()).decode()
+                cmd = 'python -X utf8 "$HOME\\xxyi-testhost\\windows.py" ' + token
+            cmd += "; exit $LASTEXITCODE"
         return argv + [self.host, cmd], None
 
     def call(self, cmd, stdin=None, raw=False, timeout=None):
@@ -180,7 +198,7 @@ def resolve(repo, ref):
 
 
 def make_bundle(repo, sha, have):
-    """增量 bundle：排除 Mac 上已有且本地也有的 commit。要给 bundle 一个 ref，临时建一条再删。"""
+    """增量 bundle：排除 测试机上已有且本地也有的 commit。要给 bundle 一个 ref，临时建一条再删。"""
     ref = f"refs/testhost/{sha}"
     # worktree 的 gitdir 没有对象库，要取共用仓库（--git-common-dir，可能是相对 repo 的路径）
     gd = git(repo, "rev-parse", "--git-common-dir").decode().strip()
@@ -313,7 +331,7 @@ def push_repos(tr, repos):
         have = inv.get(n, [])
         if sha in have or any(is_ancestor(p, sha, h) for h in have):
             # 祖先 commit：对象已随某个已同步 tip 在 Mac 裸仓库里，prepare 按 sha 直接 archive，不需要 ref
-            log(f"{n}@{sha[:8]} Mac 上已有")
+            log(f"{n}@{sha[:8]} 测试机上已有")
             continue
         data = make_bundle(p, sha, have)
         log(f"同步 {n}@{sha[:8]}（{'增量' if have else '全量'} {len(data) // 1024} KB）")
@@ -628,6 +646,10 @@ def cmd_media(tr, a):
 
 def push_tool(tr):
     """先推入口（update），确认新版在了再推 media.json（media-spec；旧入口不认这个动作，不会误替换）。"""
+    if getattr(tr, "windows", False):
+        print(tr.call("update", stdin=(HERE / "windows.py").read_bytes())["message"])
+        print(tr.call("ping")["testhost"])
+        return
     print(tr.call("update", stdin=ENTRY.read_bytes())["message"])
     print(tr.call("ping")["testhost"])
     print(tr.call("media-spec", stdin=MEDIA_SPEC.read_bytes())["message"])
@@ -654,6 +676,12 @@ def task_requirements(desc, task):
 
 def validate_runtime(ping, requirements, target=None):
     runtime = ping.get("runtime")
+    if runtime is not None and not isinstance(runtime, dict):
+        raise THError("无效 runtime")
+    if runtime and runtime.get("system") == "windows":
+        if (runtime.get("is64bit") is not True or runtime.get("processor_architecture") != "AMD64"
+                or runtime.get("arch") != "amd64" or runtime.get("emulated") is not False):
+            raise THError("Windows x64 实测信息缺失或不匹配")
     if runtime is None:
         # Older endpoints can validate OS/arch but cannot prove native execution.
         version = str(ping.get("macos", ""))
@@ -677,13 +705,15 @@ def selected_transport(a):
     target = select_target(registry, a.target, legacy_host=a.host, legacy_key=a.key)
     if target['backend'] != 'ssh':
         raise THError("local 执行目标尚未接入；不能派发")
-    if target['system'] != 'darwin':
+    if target['system'] == 'linux':
         raise THError("Linux 执行目标尚未接入此入口；请使用独立 Linux executor")
     a.execution_target = target
-    return Transport(target['ssh_host'], target.get('ssh_key') or a.key,
+    tr = Transport(target['ssh_host'], target.get('ssh_key') or a.key,
                      port=getattr(a, 'port', None) if getattr(a, 'port', None) is not None else target.get('ssh_port'),
                      host_key_alias=getattr(a, 'host_key_alias', None) or target.get('ssh_host_key_alias'),
                      known_hosts=getattr(a, 'known_hosts', None) or target.get('ssh_known_hosts'))
+    tr.windows = target['system'] == 'windows'
+    return tr
 
 
 def cmd_run(tr, a):
@@ -712,7 +742,7 @@ def cmd_run(tr, a):
         n = 1      # 外挂（如 caseplug）按单进程设计，没指定 -n 就单进程
     if n is None:
         n = min(int(ping["ncpu"]), 16)
-        if gateway_busy():
+        if not getattr(tr, "windows", False) and gateway_busy():
             n = max(2, n // 2)
             log(f"网关显示大模型在跑，并发减半为 {n}")
     log(f"测试机 {ping['host']}：{ping['ncpu']} 核，在跑 {ping['running']} 个 run，-n {n}")
@@ -812,19 +842,36 @@ def main(argv=None, transport_factory=None):
     r.add_argument("--out-dir", help="结束后把外挂写在 run 目录里的文件取回到这里")
     r.add_argument("tests", nargs="*", help="测试文件；给了 --task 时是任务的追加参数")
     a = ap.parse_args(argv)
+    if a.host == "win-testhost" and not a.target:
+        a.target = a.host
+        a.targets_file = a.targets_file or "~/.config/testhost/targets.json"
+    if a.targets_file and transport_factory is None:
+        try:
+            tr = selected_transport(a)
+        except (TargetError, THError) as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 3
+        if tr.windows:
+            return _main(a, lambda _: tr)
+        transport_factory_saved = lambda _: tr
+    else:
+        transport_factory_saved = transport_factory
     # 用 Studio 期间向网关的不睡眠管理登记；自测（假传输、TESTHOST_LOCAL）不登记
     if transport_factory is not None or os.environ.get("TESTHOST_LOCAL"):
-        return _main(a, transport_factory)
+        return _main(a, transport_factory_saved)
     what = " ".join(x for x in (a.cmd, getattr(a, "mcmd", None), getattr(a, "run_id", None) or getattr(a, "task", None)) if x)
     with AwakeHold(f"testhost {what}"):
-        return _main(a, transport_factory)
+        return _main(a, transport_factory_saved)
 
 
 def _main(a, transport_factory):
     try:
         tr = (transport_factory or selected_transport)(a)
         if a.cmd == "ping":
-            print(json.dumps(tr.call("ping"), ensure_ascii=False, indent=1))
+            info = tr.call("ping")
+            if getattr(tr, "windows", False):
+                validate_runtime(info, {}, a.execution_target)
+            print(json.dumps(info, ensure_ascii=False, indent=1))
         elif a.cmd == "inventory":
             print(json.dumps(tr.call("inventory"), ensure_ascii=False, indent=1))
         elif a.cmd == "push-tool":

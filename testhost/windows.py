@@ -35,7 +35,7 @@ def powershell(script):
 
 def ping():
     arch = os.environ['PROCESSOR_ARCHITECTURE']
-    runtime = dict(system=sys.platform.removeprefix('win32') or 'windows',
+    runtime = dict(system='windows' if sys.platform == 'win32' else sys.platform,
                    is64bit=powershell('[Environment]::Is64BitOperatingSystem') == 'True',
                    processor_architecture=arch, arch=arch.lower(),
                    emulated=bool(os.getenv('PROCESSOR_ARCHITEW6432')))
@@ -346,6 +346,99 @@ def action_run(action, run, args):
     raise ValueError(action)
 
 
+def artifacts(run):
+    out = run / 'out'
+    task = status(run)['task']
+    paths = set()
+    for folder, internal in ((run, {'spec', 'request', 'running', 'cancel', 'pid'}),
+                             (out, {'start', 'exit', 'exit.end', 'log', 'cancelled', 'junit.xml'})):
+        for path in folder.iterdir():
+            if path.name not in internal and path.is_file() and path.stat().st_size <= 50 * 1024**2:
+                paths.add(path)
+    if task:
+        _, desc = json.loads((run / 'spec').read_text())
+        for pattern in desc['tasks'][task].get('outputs', []):
+            if Path(pattern).anchor or '..' in Path(pattern).parts or ':' in pattern:
+                raise ValueError('unsafe output pattern')
+            for folder in (run, out):
+                paths.update(p for p in folder.glob(pattern) if p.is_file())
+    entries = []
+    total = 0
+    for p in sorted(paths):
+        if p.resolve() != p or not p.resolve().is_relative_to(run.resolve()):
+            raise ValueError('unsafe artifact')
+        size = p.stat().st_size
+        total += size
+        if total > 10 * 1024**3:
+            raise ValueError('artifacts exceed 10 GiB')
+        with p.open('rb') as f:
+            entries.append(dict(path=p.relative_to(run).as_posix(), size=size,
+                                sha256=hashlib.file_digest(f, 'sha256').hexdigest()))
+    manifest = dict(version=1, files=entries, total_bytes=total)
+    with tarfile.open(fileobj=sys.stdout.buffer, mode='w|', dereference=True) as tf:
+        tar_bytes(tf, '.testhost-artifacts.json', json.dumps(manifest).encode())
+        for entry in entries:
+            tf.add(run / entry['path'], entry['path'], recursive=False)
+
+
+def snapshot(key):
+    dest = SNAPS / name(key)
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        with tempfile.TemporaryFile() as f:
+            shutil.copyfileobj(sys.stdin.buffer, f)
+            f.seek(0)
+            folder = Path(tmp) / 'src'
+            folder.mkdir()
+            unpack(f, folder)
+            if not dest.exists():
+                folder.rename(dest)
+    return dict(snapshot=key)
+
+
+def clean(kind, *args):
+    runs = sorted(RUNS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+    if kind == 'run':
+        selected = [RUNS / name(args[0])]
+    elif kind == 'runs':
+        if args and (len(args) != 2 or args[0] != '--keep' or not args[1].isdigit()):
+            raise ValueError('clean runs [--keep N]')
+        selected = runs[int(args[1]) if args else 0:]
+    else:
+        if any((r / 'running').exists() for r in runs):
+            raise ValueError('run active')
+        selected = list({'repos': REPOS, 'envs': ENVS, 'snapshots': SNAPS}[kind].iterdir())
+    deleted = 0
+    for p in selected:
+        if (p / 'running').exists():
+            if kind == 'run':
+                raise ValueError('run active')
+            continue
+        if p.is_dir():
+            shutil.rmtree(p, onexc=retry_readonly)
+            deleted += 1
+    return dict(deleted=deleted)
+
+
+def retry_readonly(func, path, exc):
+    if not isinstance(exc, PermissionError):
+        raise exc
+    os.chmod(path, 0o700)
+    func(path)
+
+
+def handle(action, *args):
+    import msvcrt
+    ROOT.mkdir(parents=True, exist_ok=True)
+    # Serialize mutations of shared caches. Status and cancellation stay available.
+    with (ROOT / 'lock').open('a+b') as lock:
+        if action in ('clean', 'sync', 'prepare', 'snapshot', 'run', 'plugin', 'artifacts', 'fetch'):
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise ValueError('Windows cache busy, retry later')
+        return dispatch(action, *args)
+
+
 def dispatch(action, *args):
     for folder in (RUNS, REPOS, ENVS, SNAPS):
         folder.mkdir(parents=True, exist_ok=True)
@@ -355,6 +448,10 @@ def dispatch(action, *args):
         return dict(repos={p.name: command('git', '-C', p, 'for-each-ref', '--format=%(objectname)',
                                            'refs/testhost').splitlines() for p in REPOS.iterdir()},
                     snapshots=os.listdir(SNAPS), envs=os.listdir(ENVS))
+    if action == 'snapshot':
+        return snapshot(*args)
+    if action == 'clean':
+        return clean(*args)
     if action == 'sync':
         return sync(*args)
     if action == 'prepare':
@@ -371,9 +468,9 @@ if __name__ == '__main__':
     if sys.argv[1] in ('worker', 'child'):
         sys.exit(globals()[sys.argv[1]](RUNS / name(sys.argv[2])))
     try:
-        result = dispatch(*shlex.split(base64.b64decode(sys.argv[1]).decode()))
+        result = handle(*shlex.split(base64.b64decode(sys.argv[1]).decode()))
         if result is not None:
             print(json.dumps(dict(success=True, **result), ensure_ascii=False))
     except Exception as exc:
-        print(json.dumps(dict(success=False, message=str(exc), code='error'), ensure_ascii=False))
+        print(json.dumps(dict(success=False, message=str(exc), code='not_found' if isinstance(exc, FileNotFoundError) else 'error'), ensure_ascii=False))
         sys.exit(3)

@@ -79,13 +79,13 @@ class Transport:
             # PowerShell never parses user arguments or pipes binary streams.
             if cmd == "update":
                 bootstrap = (
-                    "import sys,os,uuid;from pathlib import Path;"
+                    "import sys,uuid;from pathlib import Path;"
                     "d=Path.home()/\"xxyi-testhost\";d.mkdir(exist_ok=True);"
                     "p=d/uuid.uuid4().hex;b=sys.stdin.buffer.read();compile(b,str(p),\"exec\");"
                     "p.write_bytes(b);p.replace(d/\"windows.py\");"
                     "import json;print(json.dumps(dict(success=True,message=\"installed\")))"
                 )
-                cmd = "python -X utf8 -c '" + bootstrap.replace('"', chr(92) + '"') + "'"
+                cmd = "python -X utf8 -c '" + bootstrap.replace('"', r'\"') + "'"
             else:
                 token = base64.b64encode(cmd.encode()).decode()
                 cmd = 'python -X utf8 "$HOME\\xxyi-testhost\\windows.py" ' + token
@@ -181,6 +181,8 @@ def _parse_result(cmd, stdout, stderr, rc):
         res = json.loads(out[-1])
     except (IndexError, ValueError):
         raise THError(f"{cmd.split()[0]} 无有效返回（rc={rc}）：{stderr.decode(errors='replace')[-300:]}")
+    if not isinstance(res, dict):
+        raise THError(f"{cmd.split()[0]} 无有效返回（rc={rc}）")
     if not res.get("success", False):
         raise THError(f"{cmd.split()[0]}：{res.get('message')}", res.get("code"))
     return res
@@ -755,6 +757,8 @@ def cmd_run(tr, a):
         pc += ["--snap", f"{k}={v}"]
     log("prepare（首次建环境较慢）")
     pr = tr.call(" ".join(shlex.quote(x) for x in pc))
+    if pr.get("skipped_conda"):
+        log("Windows 跳过 conda，外部工具须预装：" + ", ".join(pr["skipped_conda"]))
     log(f"环境 {pr['env']}（{'复用' if pr['env_reused'] else '新建'}），用时 {pr['seconds']}s")
     for f in plugs + helpers:
         tr.call(f"plugin {rid} {f.name}", stdin=f.read_bytes())
@@ -780,7 +784,7 @@ def cmd_run(tr, a):
 
 
 def main(argv=None, transport_factory=None):
-    ap = argparse.ArgumentParser(description="Mac 测试机客户端")
+    ap = argparse.ArgumentParser(description="测试机客户端")
     ap.add_argument("--host", default=os.environ.get("TESTHOST_SSH", "omlxwake@192.168.147.196"))
     ap.add_argument("--key", default=os.environ.get("TESTHOST_KEY", str(Path.home() / ".ssh/xxyi_testhost")))
     ap.add_argument("--port", type=int, help="SSH 端口（可指向 wgtund 本机转发口）")
@@ -825,7 +829,7 @@ def main(argv=None, transport_factory=None):
     r.add_argument("--repo", action="append", default=[], help="本地路径[=名]，第一个带环境描述")
     r.add_argument("--commit-of", action="append", default=[], metavar="名=commit或分支")
     r.add_argument("--snapshot", action="append", default=[], metavar="名=仓库@commit:路径,路径|@清单文件")
-    r.add_argument("--workdir", required=True, help="Mac 上 src/ 下的工作子目录，如 xxyi")
+    r.add_argument("--workdir", required=True, help="测试机上 src/ 下的工作子目录，如 xxyi")
     r.add_argument("--env-file", help="环境描述在第一个仓库里的相对路径；缺省找 testhost.json，再找 cmdproto/testenv.json")
     r.add_argument("--task", help="跑环境描述 tasks 里的这个任务（不是 pytest）；其后的位置参数（建议用 -- 隔开）作为追加 argv")
     r.add_argument("--run-id")
@@ -845,6 +849,7 @@ def main(argv=None, transport_factory=None):
     if a.host == "win-testhost" and not a.target:
         a.target = a.host
         a.targets_file = a.targets_file or "~/.config/testhost/targets.json"
+    factory = transport_factory
     if a.targets_file and transport_factory is None:
         try:
             tr = selected_transport(a)
@@ -853,15 +858,13 @@ def main(argv=None, transport_factory=None):
             return 3
         if tr.windows:
             return _main(a, lambda _: tr)
-        transport_factory_saved = lambda _: tr
-    else:
-        transport_factory_saved = transport_factory
+        factory = lambda _: tr
     # 用 Studio 期间向网关的不睡眠管理登记；自测（假传输、TESTHOST_LOCAL）不登记
     if transport_factory is not None or os.environ.get("TESTHOST_LOCAL"):
-        return _main(a, transport_factory_saved)
+        return _main(a, factory)
     what = " ".join(x for x in (a.cmd, getattr(a, "mcmd", None), getattr(a, "run_id", None) or getattr(a, "task", None)) if x)
     with AwakeHold(f"testhost {what}"):
-        return _main(a, transport_factory_saved)
+        return _main(a, factory)
 
 
 def _main(a, transport_factory):

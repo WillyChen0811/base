@@ -196,3 +196,54 @@ def test_control_path_fits_ssh_unix_socket_limit(monkeypatch):
     path = next(x.split('=', 1)[1] for x in argv if x.startswith('ControlPath='))
     assert '%C' not in path
     assert len((path + '.' + 'x' * 16).encode()) < 104
+
+
+def test_windows_registry_alias_and_runtime(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.delenv('TESTHOST_LOCAL', raising=False)
+    path = tmp_path / '.config/testhost/targets.json'
+    path.parent.mkdir(parents=True)
+    spec = dict(backend='ssh', host_id='vm', system='windows', arch='x86_64', ssh_host='tester@vm')
+    path.write_text(json.dumps(dict(version=1, default_target='win-testhost',
+                                    hosts={'vm': dict(cpu=4, memory_gb=8)},
+                                    targets={'win-testhost': spec})))
+    target = client.select_target(client.load_registry(path))
+    assert target['arch'] == 'amd64'
+    req = dict(system='windows', arch='amd64', native=True)
+    probe = ping('windows', 'amd64')
+    probe['runtime'].update(is64bit=True, processor_architecture='AMD64')
+    assert client.validate_runtime(probe, req, target)['arch'] == 'amd64'
+    for patch in [dict(is64bit=False), dict(processor_architecture='ARM64'),
+                  dict(arch='arm64'), dict(emulated=True)]:
+        with pytest.raises(client.THError):
+            client.validate_runtime({'runtime': dict(probe['runtime'], **patch)}, req, target)
+    for wrong in [ping(), ping('linux', 'amd64'), {}]:
+        with pytest.raises(TargetError):
+            client.validate_runtime(wrong, req, target)
+
+    def fake_call(self, cmd):
+        assert self.windows and self.host == 'tester@vm' and cmd == 'ping'
+        return probe
+    monkeypatch.setattr(client.Transport, 'call', fake_call)
+    monkeypatch.setattr(client, 'AwakeHold', lambda *_: pytest.fail('unexpected gateway'))
+    assert client.main(['--host', 'win-testhost', 'ping']) == 0
+    assert 'AMD64' in capsys.readouterr().out
+
+
+def test_windows_protocol_utf8_and_powershell_quoting(monkeypatch, tmp_path):
+    import base64
+    monkeypatch.delenv('TESTHOST_LOCAL', raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    tr = client.Transport('tester@vm', 'key')
+    tr.windows = True
+    cmd = "run r repo --task build -- '空 格 $HOME; &'"
+    argv, _ = tr._argv(cmd)
+    assert 'StrictHostKeyChecking=yes' in argv
+    assert base64.b64encode(cmd.encode()).decode() in argv[-1]
+    assert '空 格' not in argv[-1]
+    data = '日志\r\n{"success":true,"message":"已完成"}\r\n'.encode()
+    assert client._parse_result('status', data, b'', 0)['message'] == '已完成'
+    with pytest.raises(client.THError, match='找不到'):
+        client._parse_result('run', '{"success":false,"message":"找不到"}'.encode(), b'', 3)
+    with pytest.raises(client.THError):
+        client._parse_result('run', b'[]', b'', 0)

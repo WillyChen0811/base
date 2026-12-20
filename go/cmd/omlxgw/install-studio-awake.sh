@@ -28,7 +28,6 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
   on)     sudo -n /usr/bin/pmset -a disablesleep 1 || exit 1 ;;
   off)    sudo -n /usr/bin/pmset -a disablesleep 0 || exit 1 ;;
   status) ;;
-  "")     exec /usr/bin/caffeinate -i -t 300 ;;   # 兼容旧网关（caffeinate），新网关上线后可删
   *)      echo "只认 on / off / status" >&2; exit 2 ;;
 esac
 /usr/bin/pmset -g | awk '/SleepDisabled/ {print "SleepDisabled", $2; f=1} END {if (!f) print "SleepDisabled 0"}'
@@ -73,7 +72,7 @@ off=$(sudo -u omlxwake env SSH_ORIGINAL_COMMAND=off "$GATE")
 echo "   on  → $on"
 echo "   off → $off"
 if [ "$on" = "SleepDisabled 1" ] && [ "$off" = "SleepDisabled 0" ]; then
-  echo "全部完成，告诉 Claude 可以切 65.2 了"
+  echo "全部完成"
 else
   echo "自检不对，把上面的输出发给 Claude"; exit 1
 fi

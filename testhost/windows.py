@@ -130,6 +130,222 @@ def prepare(run, args):
                 skipped_conda=desc.get('conda', []))
 
 
+def configuration(run, args):
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    parser.add_argument('workdir')
+    parser.add_argument('--task')
+    parser.add_argument('--plugin', action='append', default=[])
+    parser.add_argument('--plugin-env', action='append', default=[])
+    for flag in ('-n', '-k', '-m'):
+        parser.add_argument(flag)
+    parser.add_argument('tests', nargs='*')
+    a = parser.parse_intermixed_args(args)
+    key, desc = json.loads((run / 'spec').read_text())
+    cwd = inside(run / 'src', a.workdir)
+    scripts = ENVS / key / 'Scripts'
+    env = dict(desc.get('env', {}))
+    env.update(dict(pair.split('=', 1) for pair in a.plugin_env))
+    env = {k: v.replace('{run}', str(run)) for k, v in env.items()}
+    env.update(PYTHONUTF8='1', PYTHONIOENCODING='utf-8', PYTHONNOUSERSITE='1',
+               VIRTUAL_ENV=str(scripts.parent), PATH=str(scripts) + ';' + os.environ['PATH'],
+               HOME=str(run / 'home'), TMP=str(run / 'tmp'), TEMP=str(run / 'tmp'),
+               CMDPROTO_RAMDISK_ROOT=str(run / 'ramdisk'), TESTHOST_OUT_DIR=str(run / 'out'),
+               PYTHONPATH=';'.join([str(run / 'plugins')] +
+                                   [str((cwd / p).resolve()) for p in desc.get('pythonpath', [])]))
+    if a.task:
+        spec = desc['tasks'][a.task]
+        env['TESTHOST_TASK'] = a.task
+        cwd = inside(cwd, spec.get('cwd', '.'))
+        cmd = spec['cmd']
+        if not isinstance(cmd, list) or not cmd:
+            raise ValueError('task cmd must be a nonempty array')
+        cmd = [s.replace('{run}', str(run)) for s in cmd]
+    else:
+        cmd = ['python', '-m', 'pytest', '-p', 'no:cacheprovider', '-v', '-rfE',
+               '--junitxml=' + str(run / 'out/junit.xml')]
+        if int(a.n or 1) > 1:
+            cmd.extend(['-n', a.n])
+        for flag, value in [('-k', a.k), ('-m', a.m)]:
+            if value:
+                cmd.extend([flag, value])
+        for plugin in a.plugin:
+            cmd.extend(['-p', plugin])
+    cmd[0] = shutil.which(cmd[0], path=env['PATH']) or cmd[0]
+    cmd.extend(a.tests)
+    # cmd.exe parses the rest of /c itself. list2cmdline escapes embedded quotes
+    # for the C runtime, which corrupts set "VAR=value" and quoted paths.
+    if Path(cmd[0]).stem.lower() == 'cmd' and '/c' in [x.lower() for x in cmd]:
+        idx = [x.lower() for x in cmd].index('/c') + 1
+        cmd = subprocess.list2cmdline(cmd[:idx]) + ' ' + ' '.join(cmd[idx:])
+    return dict(cmd=cmd, cwd=str(cwd), env=env, task=a.task)
+
+
+def launch(run, args):
+    spec = configuration(run, args)
+    with (run / 'request').open('x') as f:
+        json.dump(spec, f)
+    (run / 'out/start').write_text(str(int(time.time())))
+    (run / 'running').touch()
+    try:
+        # Windows OpenSSH closes its session job on disconnect. WMI starts
+        # an independent supervisor with the same account, without a password.
+        line = subprocess.list2cmdline([sys.executable, '-X', 'utf8', __file__, 'worker', run.name])
+        pid = powershell("$ErrorActionPreference='Stop'; $p=Invoke-CimMethod -ClassName Win32_Process "
+                         "-MethodName Create -Arguments @{CommandLine='" + line.replace("'", "''") +
+                         "'};if ($p.ReturnValue) {throw $p.ReturnValue};$p.ProcessId")
+        (run / 'pid').write_text(str(int(pid)))
+    except Exception:
+        (run / 'running').unlink(missing_ok=True)
+        raise
+    return dict(run_id=run.name, started=True)
+
+
+def supervise(run, log):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class BasicLimits(c.Structure):
+        _fields_ = [('user', c.c_int64), ('job', c.c_int64), ('flags', w.DWORD),
+                    ('minimum', c.c_size_t), ('maximum', c.c_size_t), ('count', w.DWORD),
+                    ('affinity', c.c_size_t), ('priority', w.DWORD), ('schedule', w.DWORD)]
+
+    class ExtendedLimits(c.Structure):
+        _fields_ = [('basic', BasicLimits), ('io', c.c_uint64 * 6), ('memory', c.c_size_t * 4)]
+
+    kernel = c.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.restype = w.HANDLE
+    job = w.HANDLE(kernel.CreateJobObjectW(None, None))
+    if not job:
+        raise c.WinError(c.get_last_error())
+    try:
+        limits = ExtendedLimits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits)):
+            raise c.WinError(c.get_last_error())
+        # Gate all user code until the child belongs to our private job.
+        child = subprocess.Popen([sys.executable, '-X', 'utf8', __file__, 'child', run.name],
+                                 stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+        if not kernel.AssignProcessToJobObject(job, w.HANDLE(int(child._handle))):
+            child.stdin.close()
+            raise c.WinError(c.get_last_error())
+        child.stdin.write(b'1')
+        child.stdin.close()
+        while child.poll() is None:
+            if (run / 'cancel').exists():
+                if not kernel.TerminateJobObject(job, 130):
+                    raise c.WinError(c.get_last_error())
+                child.wait()
+                (run / 'out/cancelled').touch()
+                return 130
+            time.sleep(.2)
+        return child.returncode
+    finally:
+        kernel.CloseHandle(job)
+
+
+def worker(run):
+    code = 3
+    with (run / 'out/log').open('wb') as log:
+        try:
+            code = supervise(run, log)
+        except Exception:
+            import traceback
+            log.write(traceback.format_exc().encode())
+    (run / 'out/exit.end').write_text(str(int(time.time())))
+    (run / 'out/exit').write_text(str(code))
+    (run / 'running').unlink()
+
+
+def child(run):
+    if sys.stdin.buffer.read(1) != b'1':
+        return 3
+    req = json.loads((run / 'request').read_text())
+    return subprocess.call(req['cmd'], cwd=req['cwd'], env={**os.environ, **req['env']},
+                           stdin=subprocess.DEVNULL)
+
+
+def tail(run):
+    path = run / 'out/log'
+    if not path.exists():
+        return ''
+    with path.open('rb') as f:
+        f.seek(max(0, path.stat().st_size - 32768))
+        data = f.read()
+    try:
+        return data.decode().rstrip()
+    except UnicodeDecodeError:
+        return data.decode('gbk', errors='replace').rstrip()
+
+
+def status(run):
+    out = run / 'out'
+    request = run / 'request'
+    task = json.loads(request.read_text())['task'] if request.exists() else None
+    state = 'prepared'
+    if (run / 'running').exists():
+        state = 'running'
+    elif (out / 'exit').exists():
+        state = 'cancelled' if (out / 'cancelled').exists() else 'finished'
+    elif request.exists():
+        state = 'dead'
+    done = state in ('finished', 'cancelled', 'dead')
+    passed = failed = skipped = 0
+    if done and (out / 'junit.xml').exists():
+        try:
+            for suite in ET.parse(out / 'junit.xml').iter('testsuite'):
+                failed += int(suite.get('failures', 0)) + int(suite.get('errors', 0))
+                skipped += int(suite.get('skipped', 0))
+                passed += int(suite.get('tests', 0))
+            passed -= failed + skipped
+        except ET.ParseError:
+            pass
+    return dict(state=state, task=task, finished=done, log_tail=tail(run)[-2000:],
+                passed=passed, failed=failed, skipped=skipped, percent=100 if done else 0,
+                exit=int((out / 'exit').read_text()) if done and state != 'dead' else None)
+
+
+def tar_bytes(tf, key, data):
+    info = tarfile.TarInfo(key)
+    info.size = len(data)
+    tf.addfile(info, io.BytesIO(data))
+
+
+def fetch(run):
+    with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as tf:
+        tar_bytes(tf, 'log.tail', tail(run).encode())
+        for key in ('exit', 'exit.end', 'start', 'junit.xml'):
+            p = run / 'out' / key
+            if p.is_file():
+                tf.add(p, key, recursive=False)
+
+
+def action_run(action, run, args):
+    if action == 'run':
+        return launch(run, args)
+    if action == 'status':
+        return status(run)
+    if action == 'cancel':
+        if (run / 'running').exists():
+            (run / 'cancel').touch()
+            for _ in range(100):
+                if not (run / 'running').exists():
+                    break
+                time.sleep(.1)
+            else:
+                raise ValueError('supervisor did not confirm cancellation')
+        return status(run)
+    if action == 'plugin':
+        (run / 'plugins' / name(args[0])).write_bytes(sys.stdin.buffer.read())
+        return {}
+    if not status(run)['finished']:
+        raise ValueError('run not finished')
+    if action == 'fetch':
+        return fetch(run)
+    if action == 'artifacts':
+        return artifacts(run)
+    raise ValueError(action)
+
+
 def dispatch(action, *args):
     for folder in (RUNS, REPOS, ENVS, SNAPS):
         folder.mkdir(parents=True, exist_ok=True)
@@ -143,10 +359,17 @@ def dispatch(action, *args):
         return sync(*args)
     if action == 'prepare':
         return prepare(RUNS / name(args[0]), args[1:])
-    raise ValueError(action)
+    if action == 'capabilities':
+        return dict(capabilities=['artifacts-v1'])
+    run = RUNS / name(args[0])
+    if not run.is_dir():
+        raise FileNotFoundError(run.name)
+    return action_run(action, run, args[1:])
 
 
 if __name__ == '__main__':
+    if sys.argv[1] in ('worker', 'child'):
+        sys.exit(globals()[sys.argv[1]](RUNS / name(sys.argv[2])))
     try:
         result = dispatch(*shlex.split(base64.b64decode(sys.argv[1]).decode()))
         if result is not None:

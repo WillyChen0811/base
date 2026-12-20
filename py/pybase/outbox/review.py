@@ -1,11 +1,14 @@
 """脱敏发送与按轮还原（xxyi PLAN-outbox-mask.md 第 5 节）：把一段文字换成可还原占位，用户逐字看过后追加给已有会话的
-Claude 一边；Claude 回复里的标签只在本机、只按这一轮用过的标签还原给用户看。
+Claude 一边；Claude 回复里的标签只在本机、只按截至这一轮、同会话已跑完的 Claude 轮用过的标签还原给用户看。
 
 - :func:`review_send`：一致快照（会话建立时间、最大轮号、Claude 会话号、已有对照表；Claude 在跑就拒绝）→ 闸门先清缓存再取名单
   → :func:`~.masking.prepare` → 复查 → 用户确认（回调只收正文和各类计数，回 ``True`` 才算）→ 重查配置（``recheck``）、
   闸门再清缓存、复查、过原有的发送前检查（``Outbox._preflight``，不许「仍然发送」）→ 一个写事务里重查会话，插入这一轮
-  （只存遮盖后的正文）和对照表 → 提交后另起后台进程跑（``Outbox._launch``）。取消、出错都不留对照表、不留轮次。
-- :func:`restore_round`：只认同会话已跑完的 Claude 轮，只用这一轮 ``mask_use`` 记的标签单次还原；只读，不改库。
+  （只存遮盖后的正文）和对照表 → 提交后另起后台进程跑（``Outbox._launch``）。
+  只有取消和提交前的失败不留轮次、不留对照表；提交后起后台进程失败照样回轮号（没起进程的那一轮记出错，对照表留着，
+  同值下次用回原标签），不自动重发；进程起来以后的错不标出错（交给后台进程和 ``Outbox.recover``）。
+- :func:`restore_round`：只认同会话已跑完的 Claude 轮，用截至这一轮（含）同会话已跑完的 Claude 轮在 ``mask_use`` 里记的标签
+  单次还原；只读，不改库。
 
 出错一律 :class:`~.masking.MaskError`，只带固定的 ``code``（不带原文、命中、路径或底层异常，也不挂原异常）：
 ``bad_input``（会话号 / 轮号 / 正文不对、没有这份会话或这一轮不能看）、``gate_unavailable``（闸门查不了）、
@@ -19,14 +22,10 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Tuple
 
 from . import masking
-from .agent import AgentResult
 from .checks import PROMPT_MAX, GateHits, need_id
 from .gate import GateUnavailable
 from .masking import MaskError
 from .store import CLAUDE, ORIGIN_TERMINAL, R_DONE
-
-LAUNCH_FAILED = "起不了后台进程"
-
 
 @dataclass(frozen=True)
 class _Snap:
@@ -145,7 +144,8 @@ def review_send(box, conv_id: str, text: str, *, rules, detect, confirm: Callabl
 
     ``box``：:class:`~pybase.outbox.Outbox`（要配 Claude 一边、闸门、配置文件）；``rules`` / ``detect``：交给
     :func:`~.masking.prepare`；``confirm(正文, 各类计数)``：给用户看、回 ``True`` 才发（别的真值也算取消）；
-    ``recheck()``：确认后重查开关与配置，变了就抛。出错见模块说明（:class:`~.masking.MaskError` 的固定码）。"""
+    ``recheck()``：确认后重查开关与配置，变了就抛。出错见模块说明（:class:`~.masking.MaskError` 的固定码）。
+    提交以后不再抛：起后台进程失败也回轮号（由 ``Outbox._spawn`` 判断要不要把这一轮记出错），调用方按轮号去看，别重发。"""
     conv_id = _call("bad_input", need_id, conv_id)
     if not isinstance(text, str):
         raise MaskError("bad_input")
@@ -164,13 +164,10 @@ def review_send(box, conv_id: str, text: str, *, rules, detect, confirm: Callabl
     _call("residual", masking.verify, plan.masked, names=names, rules=rules, forbidden=plan.forbidden)
     _call("unavailable", box._preflight, CLAUDE, list(snap.scope), plan.masked, False, True)
     n = _call("stale", _commit, box, conv_id, snap, plan)
-    try:                                         # 已提交：起不来也留着这一轮和对照表（记出错），同值下次照用原标签
+    try:                 # 已提交：轮和对照表都留着。没起进程由 _spawn 记出错；这里不抢先标（进程可能已起，会丢它的回复）
         box._launch(conv_id, n, True)
     except Exception:                                            # noqa: BLE001
-        try:
-            box._finish(conv_id, n, AgentResult(ok=False, error=LAUNCH_FAILED))
-        except Exception:                                        # noqa: BLE001
-            pass
+        pass
     return n
 
 
@@ -181,9 +178,11 @@ def _round_and_tags(box, conv_id: str, n: int) -> Tuple[str, Dict[str, str]]:
             r = c.execute("SELECT side, status, reply FROM round WHERE conv_id=? AND n=?", (conv_id, n)).fetchone()
             if r is None or r["side"] != CLAUDE or r["status"] != R_DONE:
                 raise MaskError("bad_input")
-            allowed = {t["token"]: t["raw"] for t in c.execute(
-                "SELECT v.token, v.raw FROM mask_use u JOIN mask_value v ON v.conv_id=u.conv_id AND v.token=u.token "
-                "WHERE u.conv_id=? AND u.n=?", (conv_id, n))}
+            allowed = {t["token"]: t["raw"] for t in c.execute(       # 截至这一轮、已跑完的 Claude 轮用过的标签
+                "SELECT DISTINCT v.token, v.raw FROM mask_use u "
+                "JOIN round r ON r.conv_id=u.conv_id AND r.n=u.n "
+                "JOIN mask_value v ON v.conv_id=u.conv_id AND v.token=u.token "
+                "WHERE u.conv_id=? AND u.n<=? AND r.side=? AND r.status=?", (conv_id, n, CLAUDE, R_DONE))}
             reply = r["reply"]
         finally:
             c.execute("ROLLBACK")
@@ -191,8 +190,9 @@ def _round_and_tags(box, conv_id: str, n: int) -> Tuple[str, Dict[str, str]]:
 
 
 def restore_round(box, conv_id: str, n: int) -> Tuple[str, int]:
-    """会话 ``conv_id`` 第 ``n`` 轮（同会话、已跑完的 Claude 轮）的回复还原版：回 (文字, 格式完整但这一轮没用过的标签次数)。
-    只用这一轮用过的标签；别的轮、别的会话的标签和伪造、改坏的原样留着；这一轮没有对照就原样回。只读，不改库。"""
+    """会话 ``conv_id`` 第 ``n`` 轮（同会话、已跑完的 Claude 轮）的回复还原版：回 (文字, 格式完整但没授权的标签次数)。
+    授权的标签：同会话、第 ``n`` 轮及以前、已跑完的 Claude 轮在 ``mask_use`` 里记过的。之后的轮、出错或没跑完的轮、
+    别的会话的，只在 ``mask_value`` 里没在这些轮用过的，伪造、改坏的，都原样留着；没有对照就原样回。只读，不改库。"""
     conv_id = _call("bad_input", need_id, conv_id)
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         raise MaskError("bad_input")

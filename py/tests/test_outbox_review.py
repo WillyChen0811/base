@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
 import threading
+import types
 
 import pytest
 
 from pybase.outbox import (CLAUDE, OMLX, ORIGIN_TERMINAL, ClaudeAgent, Gate, OmlxAgent, Outbox, outbox_from_config,
                            read_config, static_source, write_config)
+from pybase.outbox import service
 from pybase.outbox.masking import TAG_RE, Entity, MaskError, Rule
 from pybase.outbox.review import restore_round, review_send
 from pybase.outbox.store import SCHEMA_VERSION, Store
@@ -26,8 +29,6 @@ RAWS = (NAME, PERSON, CODE, CODE2)
 WORDS = (NAME, "无关词条")
 RULES = (Rule("编号", r"ZX\d{6}"),)
 TEXT = "请核对%s的报告，联系人%s，编号 %s。" % (NAME, PERSON, CODE)
-FORGED = "<OB:人名:0123456789abcdef>"
-BROKEN = "<OB:人名:0123>"
 
 
 def fake_detect(text):
@@ -400,51 +401,120 @@ def test_mask_race_and_gate_reload(rig):
 
 # ---------------------------------------------------------------- 按轮还原的隔离
 
+def fake_tag(like, k):
+    """和 ``like`` 同类别、尾部是 ``k`` 的格式完整标签（类别段照抄真标签，不依赖类别怎么写）。"""
+    return "<OB:%s:%016x>" % (TAG_RE.fullmatch(like).group(1), k)
+
+
+def set_reply(box, cid, n, text):
+    sql(box, "UPDATE round SET reply=? WHERE conv_id='%s' AND n=%d" % (cid, n), (text,))
+
+
+def set_status(box, cid, n, status):
+    sql(box, "UPDATE round SET status='%s' WHERE conv_id='%s' AND n=%d" % (status, cid, n))
+
+
 def test_mask_restore_round_isolation(rig, scope):
     box = mask_box(rig, "restore")
     cid = box.create(OMLX, "先在本地看看", scope=scope, origin=ORIGIN_TERMINAL, requester="测试方")["id"]
     box.wait(cid, 15)                                                         # 第 1 轮：omlx
     box.forward(cid, "转回给发起方的话")                                       # 第 2 轮：转回（发起方还没取）
-    assert go(box, cid, "第一段：%s 的编号 %s" % (NAME, CODE)) == 3
-    assert done(box, cid, 3)["status"] == "done"
-    assert go(box, cid, "第二段：联系人 %s" % PERSON) == 4
-    assert done(box, cid, 4)["status"] == "done"
-    oid = claude_conv(box, "另一份会话")
-    assert go(box, oid, "别的会话：%s" % NAME) == 2
-    assert done(box, oid, 2)["status"] == "done"
+    for n, text in ((3, "第一段：%s 的编号 %s" % (NAME, CODE)), (4, "第二段：编号 %s" % CODE2),
+                    (5, "第三段：联系人 %s" % PERSON)):
+        assert go(box, cid, text) == n and done(box, cid, n)["status"] == "done"
+    oid = claude_conv(box, "另一份会话")                                     # 第 1 轮：Claude（不带标签）
+    for n, text in ((2, "别的会话：%s" % NAME), (3, "别的会话：编号 %s" % CODE)):
+        assert go(box, oid, text) == n and done(box, oid, n)["status"] == "done"
+    plain = claude_conv(box, "第三份会话")                                   # 一个标签都没有的会话
 
-    m3, m4, mo = mapping(box, cid, 3), mapping(box, cid, 4), mapping(box, oid, 2)
-    assert set(m3) == {NAME, CODE} and set(m4) == {PERSON} and set(mo) == {NAME}
-    assert mo[NAME] != m3[NAME]                                               # 每份会话各自抽标签
+    m3, m4, m5 = mapping(box, cid, 3), mapping(box, cid, 4), mapping(box, cid, 5)
+    o2, o3 = mapping(box, oid, 2), mapping(box, oid, 3)
+    assert (set(m3), set(m4), set(m5), set(o2), set(o3)) == ({NAME, CODE}, {CODE2}, {PERSON}, {NAME}, {CODE})
+    assert o2[NAME] != m3[NAME] and o3[CODE] != m3[CODE]                     # 每份会话各自抽标签
+    forged = fake_tag(m3[NAME], 0x0123456789abcdef)
+    broken = m3[NAME][:-9] + ">"                                              # 尾部只剩 8 位：格式不完整
+    orphan, first = fake_tag(m3[NAME], 0xa1), fake_tag(o2[NAME], 0xb2)
+    # 只在 mask_value 里、哪一轮都没用过的标签；另一份会话第 1 轮（已跑完的 Claude 轮）用过的标签
+    sql(box, "INSERT INTO mask_value (conv_id, token, raw) VALUES ('%s', '%s', '合成孤值'), ('%s', '%s', '合成首轮值');"
+             % (cid, orphan, oid, first))
+    sql(box, "INSERT INTO mask_use (conv_id, n, token) VALUES ('%s', 1, '%s');" % (oid, first))
+    set_status(box, cid, 4, "failed")                                         # 第 4 轮出错了（它的标签留在对照表里）
 
-    # 第 3 轮的回复里还带着：同会话别的轮的标签、别的会话的标签、伪造的、改坏的
-    reply3 = "回复：%s / %s / %s / %s / %s / %s" % (m3[NAME], m3[CODE], m4[PERSON], mo[NAME], FORGED, BROKEN)
-    sql(box, "UPDATE round SET reply=? WHERE conv_id='%s' AND n=3" % cid, (reply3,))
-    reply_o = "别的会话回复：%s / %s" % (mo[NAME], m3[NAME])
-    sql(box, "UPDATE round SET reply=? WHERE conv_id='%s' AND n=2" % oid, (reply_o,))
+    # 回复里带着：本轮及以前已跑完的 Claude 轮的、之后的轮的、出错轮的、别的会话的、孤值、伪造的、改坏的
+    set_reply(box, cid, 3, "回复三：%s / %s / %s / %s" % (m3[NAME], m3[CODE], m5[PERSON], m4[CODE2]))
+    set_reply(box, cid, 5, "回复五：%s / %s / %s / %s / %s / %s / %s / %s" % (
+        m3[NAME], m3[CODE], m5[PERSON], m4[CODE2], o2[NAME], orphan, forged, broken))
+    set_reply(box, oid, 3, "别的会话回复：%s / %s / %s / %s" % (first, o2[NAME], o3[CODE], m3[NAME]))
 
-    # 没跑完的、出错的 Claude 轮不给看
+    # 没跑完的、出错的 Claude 轮不给看，它们用过的标签之后的轮也不认
     for status in ("running", "failed"):
-        sql(box, "UPDATE round SET status='%s' WHERE conv_id='%s' AND n=3" % (status, cid))
+        set_status(box, cid, 3, status)
         refused("bad_input", restore_round, box, cid, 3)
-    sql(box, "UPDATE round SET status='done' WHERE conv_id='%s' AND n=3" % cid)
+        assert restore_round(box, cid, 5) == ("回复五：%s / %s / %s / %s / %s / %s / %s / %s" % (
+            m3[NAME], m3[CODE], PERSON, m4[CODE2], o2[NAME], orphan, forged, broken), 6)
+    set_status(box, cid, 3, "done")
 
     before = (box.get(cid), box.get(oid), box.list(), box.list(q=NAME), box.list(origin="terminal"),
               count(box, "mask_value"), count(box, "mask_use"), session(box, cid), session(box, oid))
     assert before[3] == []                                                    # 原值搜不到
 
-    assert restore_round(box, cid, 3) == ("回复：%s / %s / %s / %s / %s / %s" % (
-        NAME, CODE, m4[PERSON], mo[NAME], FORGED, BROKEN), 3)                 # 只还原本轮的；未知只数格式完整的
-    assert restore_round(box, cid, 4) == ("Claude 回复：第二段：联系人 " + PERSON, 0)
-    assert restore_round(box, oid, 2) == ("别的会话回复：%s / %s" % (NAME, m3[NAME]), 1)
-    assert restore_round(box, oid, 1) == (box.get(oid)["rounds"][0]["reply"], 0)  # 没有对照：原样
+    assert restore_round(box, cid, 3) == ("回复三：%s / %s / %s / %s" % (NAME, CODE, m5[PERSON], m4[CODE2]), 2)
+    assert restore_round(box, cid, 5) == ("回复五：%s / %s / %s / %s / %s / %s / %s / %s" % (
+        NAME, CODE, PERSON, m4[CODE2], o2[NAME], orphan, forged, broken), 4)  # 截至本轮已跑完的才还原；未知只数格式完整的
+    assert restore_round(box, oid, 3) == ("别的会话回复：合成首轮值 / %s / %s / %s" % (NAME, CODE, m3[NAME]), 1)
+    assert restore_round(box, oid, 2) == ("Claude 回复：别的会话：" + NAME, 0)
+    assert restore_round(box, oid, 1) == ("Claude 回复：另一份会话", 0)       # 回复里没标签：原样
+    assert restore_round(box, plain, 1) == ("Claude 回复：第三份会话", 0)     # 没有对照：原样
 
-    for args in ((cid, 1), (cid, 2), (cid, 5), (cid, 0), (cid, -1), (cid, True), (cid, "3"), (cid, 3.0),
-                 (oid, 3), ("conv-none", 1), ("conv-没有", 1), (None, 1)):
-        refused("bad_input", restore_round, box, *args)                       # omlx 轮、转回、没有的轮、号不对
+    for args in ((cid, 1), (cid, 2), (cid, 4), (cid, 6), (cid, 0), (cid, -1), (cid, True), (cid, "3"), (cid, 3.0),
+                 (oid, 4), ("conv-none", 1), ("conv-没有", 1), (None, 1)):
+        refused("bad_input", restore_round, box, *args)                       # omlx 轮、转回、出错轮、没有的轮、号不对
 
     after = (box.get(cid), box.get(oid), box.list(), box.list(q=NAME), box.list(origin="terminal"),
              count(box, "mask_value"), count(box, "mask_use"), session(box, cid), session(box, oid))
     assert after == before                                         # 看过不改库：rev、搜索、列表、接着聊的会话号都一样
     assert box.take_reply(cid) == "转回给发起方的话" and box.take_reply(cid) is None   # 发起方队列没被动过
     assert not leaks(box.get(cid), box.get(oid), box.list())
+
+
+# ---------------------------------------------------------------- 起后台进程失败
+
+def test_mask_launch_failure_keeps_round_and_reply(rig, monkeypatch):
+    """进程起来以后记进程号出错：这一轮不标出错，后台进程的回复照样落库；起进程本身出错：这一轮记出错、对照表留着。
+    两种都照样回轮号、不抛。"""
+    box = mask_box(rig, "spawn")
+    cid = claude_conv(box)
+    real_popen, real_tx = subprocess.Popen, box.store.tx
+    state = {"armed": False, "fail": None, "spawned": 0}
+
+    def popen(*args, **kwargs):
+        if state["fail"] is not None:
+            raise state["fail"]
+        p = real_popen(*args, **kwargs)
+        state["spawned"] += 1
+        state["armed"] = True                                                 # 进程已起：下一个写事务（记进程号）出错
+        return p
+
+    def tx():
+        if state["armed"]:
+            state["armed"] = False
+            raise sqlite3.OperationalError("合成：记进程号失败")
+        return real_tx()
+    monkeypatch.setattr(service, "subprocess", types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL))
+    box.store.tx = tx
+
+    conf = Confirm()
+    assert go(box, cid, confirm=conf) == 2
+    assert state["spawned"] == 1 and not state["armed"]                       # 确实走到了记进程号那一步并出错
+    r = done(box, cid, 2)
+    preview = conf.seen[0][0]
+    assert r["status"] == "done" and r["error"] == "" and r["reply"] == "Claude 回复：" + preview
+    assert calls(rig, CLAUDE)[-1]["prompt"] == preview
+    m = mapping(box, cid, 2)
+
+    state["fail"] = OSError("合成：起不了")                                   # 起进程本身出错：确定没起进程
+    n_calls = len(calls(rig, CLAUDE))
+    assert go(box, cid, "再看%s" % NAME) == 3
+    r = box.get(cid)["rounds"][2]
+    assert r["status"] == "failed" and r["error"].startswith("起不了后台进程")
+    assert mapping(box, cid, 3) == {NAME: m[NAME]} and len(calls(rig, CLAUDE)) == n_calls   # 对照表留着、没发出去

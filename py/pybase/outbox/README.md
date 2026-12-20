@@ -65,7 +65,7 @@ python -m pybase.outbox.ask --wait-reply 会话号 [--timeout 秒]
 
 ## 可还原占位（masking / review）
 
-把要发给 Claude 的一段文字里的敏感值换成稳定标签（形如 `<OB:人名:9f32ab17c4d2e081>`，尾部随机、每份会话各自分配），
+把要发给 Claude 的一段文字里的敏感值换成稳定标签（形如 `<OB:类别:16 位十六进制>`，尾部随机、每份会话各自分配），
 用户逐字看过再追加给已有会话的 Claude 一边；回复里的标签只在本机、按轮还原给用户看。规则、名单、识别器都由调用方给。
 
 - `masking.prepare(text, names=…, rules=…, known=…, detect=…) → Plan`：名单和规则先扫，已遮盖处换成临时标记交 `detect`
@@ -82,12 +82,17 @@ n = review_send(box, "<会话号>", "<要发的一段话>",
                 confirm=lambda masked, counts: <给用户看完整正文和计数，回 True 才发>,
                 recheck=lambda: <重查开关与配置，变了就抛>)
 # n：新轮号（已入队，后台进程在跑）；None：用户取消。box 要配 Claude 一边、闸门（box.gate）和配置文件
-text, unknown = restore_round(box, "<会话号>", n)            # 只认同会话已跑完的 Claude 轮，只用这一轮用过的标签
+text, unknown = restore_round(box, "<会话号>", n)            # 第 n 轮要是同会话已跑完的 Claude 轮
 ```
 
 - 流程：一致快照（Claude 在跑就拒）→ 闸门清缓存再取名单 → prepare → verify → `confirm` → `recheck` → 闸门再清缓存、verify、
   原有的发送前检查（不许仍然发送）→ 一个写事务里重查会话（期间有新轮次、被删、Claude 会话号变了都拒）并插入这一轮和对照表
-  → 提交后另起后台进程跑。取消、出错都不留轮次、不留对照表。
+  → 提交后另起后台进程跑。
+- **只有取消和提交前的失败不留记录**（没有轮次、没有对照表）。提交以后不再抛：起后台进程失败照样回轮号——确定没起进程的
+  那一轮记出错，对照表留着（同值下次用回原标签）；进程起来以后的错（如记进程号失败）不标出错，交给后台进程和 `recover`，
+  免得丢掉它随后回来的回复。拿到轮号就按轮号去看，**不自动重发**。
+- 还原：授权的标签是同会话、第 n 轮及以前、已跑完的 Claude 轮在 `mask_use` 里记过的；之后的轮、出错或没跑完的轮、
+  别的会话的、只在 `mask_value` 里没在这些轮用过的，以及伪造、改坏的标签都原样留着（格式完整的计入未知数）。
 - `confirm` 只收正文和计数，回 `True` 才算（别的真值也是取消）；`recheck` 不通过就抛（可抛带码的 `MaskError`）。
 - 出错一律 `MaskError`，`code` 是固定串，不带原文、命中、路径或底层异常：
 

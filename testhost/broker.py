@@ -74,12 +74,12 @@ def command_line(command):
     return shlex.join(args)
 
 
-def load_config(path):
-    """Machine-local upstream, never chosen through SSH_ORIGINAL_COMMAND."""
-    data = json.loads(Path(path).expanduser().read_text())
-    allowed = {'host', 'key', 'port', 'host_key_alias', 'known_hosts'}
+def upstream(data):
+    allowed = {'host', 'key', 'port', 'host_key_alias', 'known_hosts', 'system'}
     if not isinstance(data, dict) or set(data) - allowed:
         raise BrokerError('invalid broker configuration fields')
+    if data.get('system', 'darwin') not in ('darwin', 'windows'):
+        raise BrokerError('invalid upstream system')
     for key in ('host', 'key', 'known_hosts'):
         if not isinstance(data.get(key), str) or not data[key]:
             raise BrokerError('broker configuration requires ' + key)
@@ -98,10 +98,45 @@ def load_config(path):
     return data
 
 
+def load_config(path):
+    data = json.loads(Path(path).expanduser().read_text())
+    if not isinstance(data, dict) or 'targets' not in data:
+        return upstream(data)  # legacy single Studio service
+    if set(data) != {'targets', 'clients'} or not all(isinstance(v, dict) for v in data.values()):
+        raise BrokerError('invalid service configuration')
+    for name in (*data['targets'], *data['clients']):
+        if not NAME.fullmatch(name):
+            raise BrokerError('invalid service name')
+    for route in data['targets'].values():
+        upstream(route)
+    for allowed in data['clients'].values():
+        if not isinstance(allowed, list) or not all(
+                isinstance(t, str) and t in data['targets'] for t in allowed):
+            raise BrokerError('invalid client target list')
+    return data
+
+
+def route_request(config, client, command):
+    if 'targets' not in config:
+        if client is not None:
+            raise BrokerError('client requires multi-target configuration')
+        return config, command
+    if client not in config['clients']:
+        raise BrokerError('unauthorized client')
+    prefix, _, rest = command.partition(' ')
+    target, _, action = rest.partition(' ')
+    if prefix != 'target' or target not in config['targets']:
+        raise BrokerError('missing or unknown target')
+    if target not in config['clients'][client]:
+        raise BrokerError('unauthorized target')
+    return config['targets'][target], action
+
+
 def relay_argv(config, command):
     canonical = command_line(command)
     tr = Transport(config['host'], config['key'], port=config.get('port'),
                    host_key_alias=config.get('host_key_alias'), known_hosts=config['known_hosts'])
+    tr.windows = config.get("system") == "windows"
     tr.local = None  # TESTHOST_LOCAL is only a test-client facility, never a broker route.
     argv, _ = tr._argv(canonical)
     return argv
@@ -110,10 +145,12 @@ def relay_argv(config, command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', required=True, help='Ubuntu-local upstream JSON file')
+    parser.add_argument("--client", help="identity bound by authorized_keys")
     a = parser.parse_args(argv)
     try:
         config = load_config(a.config)
-        argv = relay_argv(config, os.environ.get('SSH_ORIGINAL_COMMAND', ''))
+        route, action = route_request(config, a.client, os.environ.get('SSH_ORIGINAL_COMMAND', ''))
+        argv = relay_argv(route, action)
         # exec preserves stdin/stdout/stderr (including large binary streams) and
         # the upstream SSH exit status; no Python buffers, temporary tar or shell.
         os.execvp(argv[0], argv)

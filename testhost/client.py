@@ -42,6 +42,7 @@ class Transport:
     """经 ssh 调测试机入口；TESTHOST_LOCAL=<假 TH 目录> 时直接本机执行入口（自测用）。"""
 
     windows = False
+    broker_target = None
 
     def __init__(self, host, key, *, port=None, host_key_alias=None, known_hosts=None):
         validate_ssh_options(port=port, host_key_alias=host_key_alias, known_hosts=known_hosts)
@@ -75,7 +76,9 @@ class Transport:
                                            self.host_key_alias, self.known_hosts]).encode()
                                 + b"\0" + resolved.stdout).hexdigest()[:32]
         argv += ["-o", f"ControlPath={ctl}/cm-{policy}"]
-        if self.windows:
+        if self.broker_target:
+            cmd = f"target {self.broker_target} {cmd}"
+        elif self.windows:
             # PowerShell never parses user arguments or pipes binary streams.
             if cmd == "update":
                 bootstrap = (
@@ -715,6 +718,7 @@ def selected_transport(a):
                      port=getattr(a, 'port', None) if getattr(a, 'port', None) is not None else target.get('ssh_port'),
                      host_key_alias=getattr(a, 'host_key_alias', None) or target.get('ssh_host_key_alias'),
                      known_hosts=getattr(a, 'known_hosts', None) or target.get('ssh_known_hosts'))
+    tr.broker_target = target.get('broker_target')
     tr.windows = target['system'] == 'windows'
     return tr
 
@@ -786,7 +790,7 @@ def cmd_run(tr, a):
 
 def main(argv=None, transport_factory=None):
     ap = argparse.ArgumentParser(description="测试机客户端")
-    ap.add_argument("--host", help="SSH 地址或本机注册的 Windows 目标名")
+    ap.add_argument("--host", help="SSH 地址或本机注册的 Windows / 服务目标名")
     ap.add_argument("--key", default=os.environ.get("TESTHOST_KEY", str(Path.home() / ".ssh/xxyi_testhost")))
     ap.add_argument("--port", type=int, help="SSH 端口（可指向 wgtund 本机转发口）")
     ap.add_argument("--host-key-alias", help="SSH 校验的真实主机名（转发到 Studio 时仍校验 Studio）")
@@ -850,14 +854,14 @@ def main(argv=None, transport_factory=None):
     if a.host is None:
         a.host = os.environ.get("TESTHOST_SSH", "omlxwake@192.168.147.196")
     elif not a.target and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", a.host):
-        # Only explicit, registered Windows names opt in. Ordinary SSH aliases,
+        # Only explicit, registered Windows or service names opt in. Ordinary SSH aliases,
         # TESTHOST_SSH and the registry default retain their original semantics.
         path = a.targets_file or "~/.config/testhost/targets.json"
         try:
             entry = load_registry(path)["targets"].get(a.host)
         except TargetError:
             entry = None  # Explicit registry errors are reported by selected_transport.
-        if entry and entry["system"] == "windows":
+        if entry and (entry.get("broker_target") or entry["system"] == "windows"):
             a.target, a.targets_file = a.host, path
     factory = transport_factory
     if a.targets_file and transport_factory is None:

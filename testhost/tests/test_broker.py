@@ -115,3 +115,59 @@ def test_invalid_request_fails_before_upstream_spawn(tmp_path, monkeypatch, caps
     monkeypatch.setattr(broker.os, 'execvp', lambda *args: pytest.fail('must not connect'))
     assert broker.main(['--config', str(path)]) == 3
     assert json.loads(capsys.readouterr().err)['code'] == 'broker_error'
+
+
+def test_service_routes_and_permissions(tmp_path, monkeypatch):
+    import base64
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('TESTHOST_LOCAL', '/ignored')
+    path = tmp_path / 'service.json'
+    path.write_text(json.dumps({
+        'targets': {
+            'studio': dict(host='mac', key='/mac', known_hosts='/pins'),
+            'win': dict(host='vm', key='/win', known_hosts='/winpins', system='windows',
+                        port=2222, host_key_alias='vm-pin'),
+        },
+        'clients': {'both': ['studio', 'win'], 'limited': ['studio']},
+    }))
+    config = broker.load_config(path)
+
+    def relay(client, command):
+        return broker.relay_argv(*broker.route_request(config, client, command))
+
+    for client, command in [(None, 'target studio ping'), ('unknown', 'target win ping'),
+                            ('limited', 'target win ping'), ('both', 'target other ping'),
+                            ('both', 'ping'), ('both', 'target studio target win ping'),
+                            ('both', 'target win ping --host attacker')]:
+        with pytest.raises(broker.BrokerError):
+            relay(client, command)
+    cmd = 'run id base --task test -- --host attacker'
+    assert relay('limited', 'target studio ' + cmd)[-2:] == ['mac', cmd]
+    for action in ('ping', 'sync base', cmd, 'status id', 'artifacts id', 'cancel id'):
+        argv = relay('both', 'target win ' + action)
+        assert argv[-2] == 'vm'
+        assert {'/win', '2222', 'HostKeyAlias=vm-pin', 'UserKnownHostsFile=/winpins'} <= set(argv)
+        assert 'windows.py' in argv[-1]
+        assert base64.b64encode(action.encode()).decode() in argv[-1]
+    assert 'compile(' in relay('both', 'target win update')[-1]
+
+
+def test_service_windows_alias_checks_runtime(tmp_path, monkeypatch, capsys):
+    import client
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.delenv('TESTHOST_LOCAL', raising=False)
+    path = tmp_path / '.config/testhost/targets.json'
+    path.parent.mkdir(parents=True)
+    spec = dict(backend='ssh', host_id='vm', system='windows', arch='amd64',
+                ssh_host='service-win', broker_target='win')
+    path.write_text(json.dumps(dict(version=1, default_target='service-win',
+                                    hosts={'vm': dict(cpu=4, memory_gb=8)},
+                                    targets={'service-win': spec})))
+
+    def call(tr, cmd):
+        assert tr._argv(cmd)[0][-2:] == ['service-win', 'target win ping']
+        return {'runtime': dict(system='windows', arch='amd64', emulated=False)}
+
+    monkeypatch.setattr(client.Transport, 'call', call)
+    assert client.main(['--host', 'service-win', 'ping']) == 3
+    assert 'Windows x64' in capsys.readouterr().err

@@ -72,6 +72,8 @@ def validate_registry(data):
             raise TargetError('emulated must be boolean')
         t.setdefault('emulated', False)
         if t['backend'] == 'ssh':
+            if 'broker_target' in t:
+                _id(t['broker_target'])
             host = t.get('ssh_host')
             if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.@:\[\]-]*', host):
                 raise TargetError('invalid ssh_host')

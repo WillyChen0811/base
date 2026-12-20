@@ -35,7 +35,7 @@ python3 base/testhost/client.py --host win-testhost run --repo websubmit=websubm
 python3 base/testhost/client.py --host win-testhost run --repo websubmit=websubmit --repo base=base --workdir websubmit --task winclient-build-full-win --out-dir ./win-dist
 ```
 
-`push-tool` 首次安装和升级都写到 `%USERPROFILE%\xxyi-testhost\windows.py`。简写等价于 `--targets-file ~/.config/testhost/targets.json --target win-testhost`。指定其他 Windows 目标名请用完整参数。任务可用 `"requirements":{"system":"windows","arch":"amd64"}` 限制平台。客户端只检查选中的目标，声明或实测不符即失败。Windows 跳过网关登记和并发减半逻辑。
+`push-tool` 首次安装和升级都写到 `%USERPROFILE%\xxyi-testhost\windows.py`。简写等价于 `--targets-file ~/.config/testhost/targets.json --target win-testhost`。只有显式 --host 与本机注册表里的 Windows 目标名完全匹配才启用简写。缺省连接和 TESTHOST_SSH 仍沿用原 SSH 行为。任务可用 `"requirements":{"system":"windows","arch":"amd64"}` 限制平台。客户端只检查选中的目标，声明或实测不符即失败。Windows 跳过网关登记和并发减半逻辑。
 
 远端电脑无法直连虚拟机时，在 Ubuntu 上备好同级检出和本地注册表，通过已核验的 SSH 别名代调。以下命令使用 Ubuntu 上的提交和私钥，产物也先落在 Ubuntu 上。
 

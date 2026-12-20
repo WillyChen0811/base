@@ -432,10 +432,19 @@ def handle(action, *args):
     # Serialize mutations of shared caches. Status and cancellation stay available.
     with (ROOT / 'lock').open('a+b') as lock:
         if action in ('clean', 'sync', 'prepare', 'snapshot', 'run', 'plugin', 'artifacts', 'fetch'):
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                raise ValueError('Windows cache busy, retry later')
+            # Finished runs are immutable. Let fetch proceed during another
+            # run's pip install, while clean must exclude both operations.
+            lock.seek(1 if action in ('fetch', 'artifacts') else 0)
+            length = 2 if action == 'clean' else 1
+            deadline = time.monotonic() + 120
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, length)
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise ValueError('Windows cache busy, retry later') from exc
+                    time.sleep(.25)
         return dispatch(action, *args)
 
 
@@ -467,10 +476,14 @@ def dispatch(action, *args):
 if __name__ == '__main__':
     if sys.argv[1] in ('worker', 'child'):
         sys.exit(globals()[sys.argv[1]](RUNS / name(sys.argv[2])))
+    args = []
     try:
-        result = handle(*shlex.split(base64.b64decode(sys.argv[1]).decode()))
+        args = shlex.split(base64.b64decode(sys.argv[1]).decode())
+        result = handle(*args)
         if result is not None:
             print(json.dumps(dict(success=True, **result), ensure_ascii=False))
     except Exception as exc:
-        print(json.dumps(dict(success=False, message=str(exc), code='not_found' if isinstance(exc, FileNotFoundError) else 'error'), ensure_ascii=False))
+        stream = sys.stderr if args and args[0] in ('fetch', 'artifacts') else sys.stdout
+        code = 'not_found' if isinstance(exc, FileNotFoundError) else 'error'
+        print(json.dumps(dict(success=False, message=str(exc), code=code), ensure_ascii=False), file=stream)
         sys.exit(3)

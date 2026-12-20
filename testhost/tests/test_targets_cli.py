@@ -247,3 +247,30 @@ def test_windows_protocol_utf8_and_powershell_quoting(monkeypatch, tmp_path):
         client._parse_result('run', '{"success":false,"message":"找不到"}'.encode(), b'', 3)
     with pytest.raises(client.THError):
         client._parse_result('run', b'[]', b'', 0)
+
+
+def test_host_shorthand_requires_registered_windows_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('TESTHOST_SSH', 'vm')
+    seen = []
+    def factory(args):
+        tr = client.selected_transport(args)
+        seen.append((tr.host, tr.windows))
+        tr.windows = False
+        tr.call = lambda cmd: {}
+        return tr
+    def probe(*args):
+        assert client.main([*args, 'ping'], transport_factory=factory) == 0
+        return seen.pop()
+
+    assert probe('--host', 'win-testhost') == ('win-testhost', False)
+    path = tmp_path / '.config/testhost/targets.json'
+    path.parent.mkdir(parents=True)
+    spec = dict(backend='ssh', host_id='vm', system='windows', arch='amd64', ssh_host='tester@vm')
+    path.write_text(json.dumps(dict(version=1, default_target='vm',
+                                    hosts={'vm': dict(cpu=4, memory_gb=8)},
+                                    targets={'vm': spec, 'linux': dict(spec, system='linux')})))
+    assert probe() == ('vm', False)
+    assert probe('--host', 'linux') == ('linux', False)
+    assert probe('--host', 'win-testhost') == ('win-testhost', False)
+    assert probe('--host', 'vm') == ('tester@vm', True)

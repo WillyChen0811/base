@@ -39,9 +39,9 @@ class THError(Exception):
 
 
 class Transport:
-    windows = False
-
     """经 ssh 调测试机入口；TESTHOST_LOCAL=<假 TH 目录> 时直接本机执行入口（自测用）。"""
+
+    windows = False
 
     def __init__(self, host, key, *, port=None, host_key_alias=None, known_hosts=None):
         validate_ssh_options(port=port, host_key_alias=host_key_alias, known_hosts=known_hosts)
@@ -785,7 +785,7 @@ def cmd_run(tr, a):
 
 def main(argv=None, transport_factory=None):
     ap = argparse.ArgumentParser(description="测试机客户端")
-    ap.add_argument("--host", default=os.environ.get("TESTHOST_SSH", "omlxwake@192.168.147.196"))
+    ap.add_argument("--host", help="SSH 地址或本机注册的 Windows 目标名")
     ap.add_argument("--key", default=os.environ.get("TESTHOST_KEY", str(Path.home() / ".ssh/xxyi_testhost")))
     ap.add_argument("--port", type=int, help="SSH 端口（可指向 wgtund 本机转发口）")
     ap.add_argument("--host-key-alias", help="SSH 校验的真实主机名（转发到 Studio 时仍校验 Studio）")
@@ -846,9 +846,18 @@ def main(argv=None, transport_factory=None):
     r.add_argument("--out-dir", help="结束后把外挂写在 run 目录里的文件取回到这里")
     r.add_argument("tests", nargs="*", help="测试文件；给了 --task 时是任务的追加参数")
     a = ap.parse_args(argv)
-    if a.host == "win-testhost" and not a.target:
-        a.target = a.host
-        a.targets_file = a.targets_file or "~/.config/testhost/targets.json"
+    if a.host is None:
+        a.host = os.environ.get("TESTHOST_SSH", "omlxwake@192.168.147.196")
+    elif not a.target and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", a.host):
+        # Only explicit, registered Windows names opt in. Ordinary SSH aliases,
+        # TESTHOST_SSH and the registry default retain their original semantics.
+        path = a.targets_file or "~/.config/testhost/targets.json"
+        try:
+            entry = load_registry(path)["targets"].get(a.host)
+        except TargetError:
+            entry = None  # Explicit registry errors are reported by selected_transport.
+        if entry and entry["system"] == "windows":
+            a.target, a.targets_file = a.host, path
     factory = transport_factory
     if a.targets_file and transport_factory is None:
         try:

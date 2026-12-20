@@ -90,7 +90,8 @@ def test_relay_uses_pinned_upstream_and_ignores_local_test_mode(monkeypatch):
 
 def test_main_exec_preserves_standard_streams_and_exit_status(tmp_path, monkeypatch):
     path = tmp_path / 'broker.json'
-    path.write_text(json.dumps({'host': 'studio', 'key': '/key', 'known_hosts': '/known'}))
+    # awake off keeps the zero-copy exec path; awake-on Studio relays are covered below.
+    path.write_text(json.dumps({'host': 'studio', 'key': '/key', 'known_hosts': '/known', 'awake': False}))
     monkeypatch.setenv('SSH_ORIGINAL_COMMAND', 'artifacts r1')
     monkeypatch.setattr(broker, 'relay_argv', lambda config, command: ['ssh', 'studio', command])
     calls = []
@@ -217,11 +218,19 @@ def test_studio_relay_runs_under_lease_and_keeps_exit_status(tmp_path, monkeypat
     monkeypatch.setattr(broker, 'awake_hold', lambda r, c: Hold() if r.get('system', 'darwin') == 'darwin' else None)
     monkeypatch.setattr(broker, 'relay_argv', lambda r, action: ['ssh', r.get('system', 'darwin'), action])
     monkeypatch.setattr(broker.subprocess, 'call', lambda argv: events.append(argv) or 7)
-    monkeypatch.setattr(broker.os, 'execvp', lambda f, argv: events.append(('exec', argv)))
+    class ExecReplaced(BaseException):
+        pass
+
+    def execvp(f, argv):
+        events.append(('exec', argv))
+        raise ExecReplaced
+
+    monkeypatch.setattr(broker.os, 'execvp', execvp)
     monkeypatch.setenv('SSH_ORIGINAL_COMMAND', 'target studio ping')
     assert broker.main(['--config', str(path), '--client', 'c1']) == 7
     assert events == ['hold', ['ssh', 'darwin', 'ping'], 'done']
     events.clear()
     monkeypatch.setenv('SSH_ORIGINAL_COMMAND', 'target win ping')
-    broker.main(['--config', str(path), '--client', 'c1'])
+    with pytest.raises(ExecReplaced):
+        broker.main(['--config', str(path), '--client', 'c1'])
     assert events == [('exec', ['ssh', 'windows', 'ping'])]

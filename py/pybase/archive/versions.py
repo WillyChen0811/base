@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import threading
 import uuid
@@ -144,32 +145,57 @@ def is_managed(path, *, allow_project_link=None, is_project_layout=None):
         raise VersionError(f"无法确认文档保护状态，已停止清理：{exc}") from exc
 
 
+def _same_file(mine, path):
+    """`path` 现在是不是 `mine`（自己那个文件描述符 fstat 的结果）指的那个文件：按 dev/ino 认，不按名字认。"""
+    try:
+        now = os.lstat(path)
+    except OSError:
+        return False
+    return (now.st_dev, now.st_ino) == (mine.st_dev, mine.st_ino)
+
+
 def _land_exclusive(tmp, path):
     """把写好的 `tmp` 落到原本空着的 `path`；`path` 已存在就抛 FileExistsError，什么都不改。
 
     先用硬链接：要么整份出现、要么不动，成功后删掉临时名（不留第二个名字）。所在文件系统
-    不支持硬链接时退回独占创建（O_EXCL）再拷内容，写一半出错就删掉自己建的那份。"""
+    不支持硬链接时退回独占创建再拷内容（`_copy_exclusive`）。"""
     try:
         os.link(tmp, path)
     except FileExistsError:
         raise
     except OSError:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as out, open(tmp, "rb") as src:
-                shutil.copyfileobj(src, out)
-                out.flush()
-                os.fsync(out.fileno())
-            shutil.copymode(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
-            raise
-        os.unlink(tmp)
-        return
+        _copy_exclusive(tmp, path)
     os.unlink(tmp)
+
+
+def _copy_exclusive(tmp, path):
+    """独占创建（O_EXCL）`path`，经同一个文件描述符拷内容、设权限，不再按路径动它。
+
+    建好之后到写完之间别处可能把 `path` 换成了别的文件：收尾前按身份（dev/ino）核对。
+    还是自己建的那份——写一半出错就删掉；已经不是了——不删、不算写成，报写入未确认，留现场待核对。
+    （核对与删除之间仍有极短的窗口，这是按路径删除的平台限制。）"""
+    mode = stat.S_IMODE(os.stat(tmp).st_mode)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    mine = os.fstat(fd)
+    try:
+        with os.fdopen(fd, "wb") as out, open(tmp, "rb") as src:
+            shutil.copyfileobj(src, out)
+            out.flush()
+            if hasattr(os, "fchmod"):
+                os.fchmod(out.fileno(), mode)
+            os.fsync(out.fileno())
+    except BaseException as exc:
+        if not _same_file(mine, path):
+            if isinstance(exc, Exception):
+                raise VersionError("写入中途出错，目标位置已被换成别的文件：没有删它，请核对") from exc
+            raise
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    if not _same_file(mine, path):
+        raise VersionError("目标位置在写入期间被换成了别的文件：没有动它，这次写入未确认，请核对")
 
 
 class VersionStore:

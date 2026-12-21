@@ -196,6 +196,61 @@ def test_new_file_landing_falls_back_to_exclusive_create_without_hard_links(tmp_
     assert other.read_bytes() == intruder and _landing_leftovers(target.parent) == []
 
 
+def _swap_during_copy(monkeypatch, target, intruder, *, fail):
+    """不支持硬链接时的退路上：往正位拷内容时（拷一半或拷完），别处用 rename 把正位换成自己的文件（0644），
+    `fail` 时随后模拟磁盘满。"""
+    import errno
+    import os
+    import shutil
+
+    import pybase.archive.versions as v
+
+    monkeypatch.setattr(v.os, "link", lambda src, dst: (_ for _ in ()).throw(OSError(errno.EPERM, "no hard links")))
+    real_copy = shutil.copyfileobj
+    outside = target.parent.parent.parent / "outside.bin"
+
+    def copying(fsrc, fdst, *a, **k):
+        if not os.path.basename(str(getattr(fsrc, "name", ""))).startswith(".version-land-"):
+            return real_copy(fsrc, fdst, *a, **k)
+        if fail:
+            fdst.write(fsrc.read(3))
+        else:
+            real_copy(fsrc, fdst, *a, **k)
+        if intruder is not None:
+            outside.write_bytes(intruder)
+            outside.chmod(0o644)
+            os.replace(outside, target)
+        if fail:
+            raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(shutil, "copyfileobj", copying)
+
+
+@pytest.mark.parametrize("fail", [True, False], ids=["disk-full", "copy-finished"])
+def test_exclusive_create_fallback_never_touches_a_swapped_in_file(tmp_path, monkeypatch, fail):
+    import stat
+
+    from pybase.archive.versions import VersionConflict
+
+    store, target, staged = _new_file_world(tmp_path)
+    intruder = b"swapped in by someone else"
+    _swap_during_copy(monkeypatch, target, intruder, fail=fail)
+    with pytest.raises(VersionError, match="写入未完整确认") as got:
+        store.replace(target, staged, source="export", expected_sha256="")
+    assert not isinstance(got.value, VersionConflict)
+    assert target.read_bytes() == intruder                                   # 外来字节不删、不改
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644                     # 权限也不动（不按路径设权限）
+    assert store.events()[0]["status"] != "complete"                         # 不计成功
+    assert _landing_leftovers(target.parent) == []
+
+
+def test_exclusive_create_fallback_removes_only_its_own_half_file(tmp_path, monkeypatch):
+    store, target, staged = _new_file_world(tmp_path)
+    _swap_during_copy(monkeypatch, target, None, fail=True)
+    with pytest.raises(VersionError, match="写入未完整确认"):
+        store.replace(target, staged, source="export", expected_sha256="")
+    assert not target.exists() and _landing_leftovers(target.parent) == []   # 自己建的半成品删掉
+
+
 def test_new_file_and_overwrite_still_land(tmp_path):
     store, target, staged = _new_file_world(tmp_path)
     got = store.replace(target, staged, source="export", expected_sha256="")

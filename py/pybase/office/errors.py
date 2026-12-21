@@ -1,40 +1,45 @@
-"""pybase.office 客户端异常分类
-
-对应服务端 `/convert` 出错时回的 JSON `{"error": 码, "message": ...}`，外加连接层面
-本身就够不着服务的情况（那种连错误 JSON 都拿不到）。`client.py` 把响应状态码/协议
-错误码映射成这里的类型，调用方按类型分诊，不用再自己解析 message 猜错误种类。
-
-重试策略（哪些异常会被 `WordPdfClient` 自动重试）见该类的文档字符串。
-"""
+"""Office 客户端异常分类。"""
 
 
 class OfficeClientError(Exception):
-    """pybase.office 客户端异常的基类"""
+    """Office 客户端异常的基类。"""
 
 
 class ConnectionUnavailableError(OfficeClientError):
-    """连不上服务：网络不通、拒连、DNS 解析失败等，重试若干次仍不通才抛出"""
+    """TCP 或代理连接未建立。"""
 
 
 class ServiceBusyError(OfficeClientError):
-    """服务端返回 503：转换队列已满。重试若干次仍忙才抛出"""
+    """服务返回 HTTP 503。"""
 
 
 class ConversionTimeoutError(OfficeClientError):
-    """转换超时：服务端返回 504（已强杀并重建 Word 实例），或客户端本地等待超时"""
+    """服务返回 HTTP 504，或客户端期限已到。"""
 
 
 class ConversionFailedError(OfficeClientError):
-    """服务端转换过程本身出错（如 Word COM 异常）。message 是服务端原样带回的错误信息"""
+    """服务或上游转换失败。"""
 
 
 class AuthenticationError(OfficeClientError):
-    """服务端返回 401：共享 token 校验未通过"""
+    """服务返回 HTTP 401。"""
 
 
 class PayloadTooLargeError(OfficeClientError):
-    """服务端返回 413：请求体超过服务端配置的上限"""
+    """输入或输出超过大小上限。"""
 
 
 class OfficeProtocolError(OfficeClientError):
-    """服务端返回了协议之外的东西：非 JSON 错误体、未识别的状态码等"""
+    """请求参数、传输或响应不符合 Office 客户端契约。"""
+
+
+class ForbiddenError(OfficeProtocolError):
+    """服务返回 HTTP 403，凭据缺少权限。"""
+
+
+class RateLimitError(OfficeProtocolError):
+    """服务返回 HTTP 429，retry_after 是服务建议的等待秒数。"""
+
+    def __init__(self, message, *, retry_after=None):
+        super().__init__(message)
+        self.retry_after = retry_after

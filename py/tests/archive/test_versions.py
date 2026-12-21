@@ -225,30 +225,66 @@ def _swap_during_copy(monkeypatch, target, intruder, *, fail):
     monkeypatch.setattr(shutil, "copyfileobj", copying)
 
 
+def _after_reopen(target):
+    """重开台账（打开时 `_recover` 收拾 prepared 事件）后：这次事件的状态、这份文件完成的版本数。"""
+    store = open_version_store(target.parent.parent)
+    files = {f["path"]: f for f in store.list_files()}
+    return store.events()[0]["status"], files["docs/new.txt"]["version_count"]
+
+
+@pytest.mark.parametrize("intruder", [b"swapped in by someone else", b"rendered bytes"], ids=["other-bytes", "same-bytes"])
 @pytest.mark.parametrize("fail", [True, False], ids=["disk-full", "copy-finished"])
-def test_exclusive_create_fallback_never_touches_a_swapped_in_file(tmp_path, monkeypatch, fail):
+def test_exclusive_create_fallback_never_touches_a_swapped_in_file(tmp_path, monkeypatch, fail, intruder):
+    """换进来的就算与待写内容一字不差（same-bytes）也不是这次写的：不算成功，重开台账也不转成 complete。"""
     import stat
 
     from pybase.archive.versions import VersionConflict
 
     store, target, staged = _new_file_world(tmp_path)
-    intruder = b"swapped in by someone else"
     _swap_during_copy(monkeypatch, target, intruder, fail=fail)
     with pytest.raises(VersionError, match="写入未完整确认") as got:
         store.replace(target, staged, source="export", expected_sha256="")
     assert not isinstance(got.value, VersionConflict)
     assert target.read_bytes() == intruder                                   # 外来字节不删、不改
     assert stat.S_IMODE(target.stat().st_mode) == 0o644                     # 权限也不动（不按路径设权限）
-    assert store.events()[0]["status"] != "complete"                         # 不计成功
+    assert store.events()[0]["status"] == "conflict"                         # 不计成功、明确待核对
     assert _landing_leftovers(target.parent) == []
+    assert _after_reopen(target) == ("conflict", 0)
 
 
-def test_exclusive_create_fallback_removes_only_its_own_half_file(tmp_path, monkeypatch):
+def test_exclusive_create_fallback_keeps_the_scene_on_failure(tmp_path, monkeypatch):
+    """写一半出错：已建出的目标不按路径删（删的那一刻它可能已被换成别人的），留现场报写入未确认。"""
     store, target, staged = _new_file_world(tmp_path)
     _swap_during_copy(monkeypatch, target, None, fail=True)
     with pytest.raises(VersionError, match="写入未完整确认"):
         store.replace(target, staged, source="export", expected_sha256="")
-    assert not target.exists() and _landing_leftovers(target.parent) == []   # 自己建的半成品删掉
+    assert target.read_bytes() == b"ren" and _landing_leftovers(target.parent) == []   # 现场在，临时件清了
+    assert store.events()[0]["status"] == "conflict" and _after_reopen(target) == ("conflict", 0)
+
+
+def test_exclusive_create_fallback_never_deletes_the_target_by_path(tmp_path, monkeypatch):
+    """出错之后、按路径删目标之前那一刻别处换进文件：退路根本不按路径删目标，换进来的照样在。"""
+    import os
+
+    import pybase.archive.versions as v
+
+    store, target, staged = _new_file_world(tmp_path)
+    _swap_during_copy(monkeypatch, target, None, fail=True)
+    intruder, outside, tried = b"swapped in just before the delete", tmp_path / "late.bin", []
+    for name in ("unlink", "remove"):
+        real = getattr(v.os, name)
+
+        def deleting(p, *a, _real=real, **k):
+            if Path(p) == target:
+                tried.append(p)
+                outside.write_bytes(intruder)
+                os.replace(outside, target)
+            return _real(p, *a, **k)
+        monkeypatch.setattr(v.os, name, deleting)
+    with pytest.raises(VersionError, match="写入未完整确认"):
+        store.replace(target, staged, source="export", expected_sha256="")
+    assert tried == [] and target.read_bytes() == b"ren"
+    assert _after_reopen(target) == ("conflict", 0)
 
 
 def test_new_file_and_overwrite_still_land(tmp_path):

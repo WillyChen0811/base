@@ -145,6 +145,11 @@ def is_managed(path, *, allow_project_link=None, is_project_layout=None):
         raise VersionError(f"无法确认文档保护状态，已停止清理：{exc}") from exc
 
 
+class _LandUnconfirmed(VersionError):
+    """独占创建的退路上，`path` 已经建出来之后出的事：正位上的是不是这次写的、写全没有，说不准。
+    `replace()` 把这次的版本与事件记成 conflict（不留 prepared 让下次打开按内容判），报写入未确认。"""
+
+
 def _same_file(mine, path):
     """`path` 现在是不是 `mine`（自己那个文件描述符 fstat 的结果）指的那个文件：按 dev/ino 认，不按名字认。"""
     try:
@@ -169,11 +174,11 @@ def _land_exclusive(tmp, path):
 
 
 def _copy_exclusive(tmp, path):
-    """独占创建（O_EXCL）`path`，经同一个文件描述符拷内容、设权限，不再按路径动它。
+    """独占创建（O_EXCL）`path`，经同一个文件描述符拷内容、设权限，**之后不再按路径动它**。
 
-    建好之后到写完之间别处可能把 `path` 换成了别的文件：收尾前按身份（dev/ino）核对。
-    还是自己建的那份——写一半出错就删掉；已经不是了——不删、不算写成，报写入未确认，留现场待核对。
-    （核对与删除之间仍有极短的窗口，这是按路径删除的平台限制。）"""
+    建好之后别处随时可能把 `path` 换成别的文件，按路径删或改就可能落到别人的文件上：
+    所以写一半出错**不删**正位，留现场报写入未确认（临时件 `tmp` 由调用方清）；写完再按身份
+    （dev/ino）核对一次，已经不是自己建的那份也报写入未确认，不算写成。"""
     mode = stat.S_IMODE(os.stat(tmp).st_mode)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     mine = os.fstat(fd)
@@ -184,18 +189,10 @@ def _copy_exclusive(tmp, path):
             if hasattr(os, "fchmod"):
                 os.fchmod(out.fileno(), mode)
             os.fsync(out.fileno())
-    except BaseException as exc:
-        if not _same_file(mine, path):
-            if isinstance(exc, Exception):
-                raise VersionError("写入中途出错，目标位置已被换成别的文件：没有删它，请核对") from exc
-            raise
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        raise
+    except Exception as exc:
+        raise _LandUnconfirmed(f"写入中途出错（{exc}），已建出的目标文件没有删，留现场待核对") from exc
     if not _same_file(mine, path):
-        raise VersionError("目标位置在写入期间被换成了别的文件：没有动它，这次写入未确认，请核对")
+        raise _LandUnconfirmed("目标位置在写入期间被换成了别的文件，没有动它")
 
 
 class VersionStore:
@@ -831,6 +828,17 @@ class VersionStore:
                 except Exception:  # noqa: BLE001
                     pass
                 raise
+            except _LandUnconfirmed as exc:
+                # 正位上的不一定是这次写的（可能是别处换进来的同样字节）：明确记成 conflict，
+                # 不留 prepared——下次打开按内容核对会把它判成 complete
+                try:
+                    db.execute("UPDATE versions SET state='conflict' WHERE id=?", (new["id"],))
+                    db.execute("UPDATE events SET status='conflict',message=? WHERE id=?",
+                               (f"写入未确认，保留现场待核对：{exc}", event_id))
+                    self._flush(db, True)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise VersionError(f"写入未完整确认，旧版已保留；请刷新核对：{exc}") from exc
             except Exception as exc:
                 # Prepared state is durable. The next open reconciles actual
                 # bytes; never roll back over an external writer's new content.

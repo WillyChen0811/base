@@ -181,9 +181,10 @@ def _copy_exclusive(tmp, path):
     （dev/ino）核对一次，已经不是自己建的那份也报写入未确认，不算写成。"""
     mode = stat.S_IMODE(os.stat(tmp).st_mode)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    mine = os.fstat(fd)
     try:
         with os.fdopen(fd, "wb") as out, open(tmp, "rb") as src:
+            # 身份在拷之前、描述符交给 with 之后取：取失败也照样关描述符、按写入未确认收尾
+            mine = os.fstat(out.fileno())
             shutil.copyfileobj(src, out)
             out.flush()
             if hasattr(os, "fchmod"):

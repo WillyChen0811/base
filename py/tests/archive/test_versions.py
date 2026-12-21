@@ -287,6 +287,58 @@ def test_exclusive_create_fallback_never_deletes_the_target_by_path(tmp_path, mo
     assert _after_reopen(target) == ("conflict", 0)
 
 
+@pytest.mark.parametrize("case", ["same-bytes-swapped", "empty-content"])
+def test_exclusive_create_fallback_identity_read_failure_still_closes_and_marks_conflict(tmp_path, monkeypatch, case):
+    """独占创建之后取身份（fstat）就报 EIO：描述符照样关掉，这次的版本与事件记成 conflict，
+    重开台账也不按内容判成 complete——(a) 正位已换成同样字节的别的文件；(b) 待写内容为空，不换件也同字节。"""
+    import errno
+    import os
+
+    import pybase.archive.versions as v
+
+    store, target, staged = _new_file_world(tmp_path)
+    if case == "empty-content":
+        staged.write_bytes(b"")
+    monkeypatch.setattr(v.os, "link", lambda src, dst: (_ for _ in ()).throw(OSError(errno.EPERM, "no hard links")))
+    real_open, real_fstat, mine = v.os.open, v.os.fstat, {}
+    outside = tmp_path / "outside.bin"
+
+    def opening(p, flags, *a, **k):
+        fd = real_open(p, flags, *a, **k)
+        if Path(p) == target and flags & os.O_EXCL:
+            st = real_fstat(fd)
+            mine.update(fd=fd, id=(st.st_dev, st.st_ino))
+            if case == "same-bytes-swapped":
+                outside.write_bytes(staged.read_bytes())
+                os.replace(outside, target)
+        return fd
+
+    def fstat(fd):
+        if fd == mine.get("fd") and not mine.get("failed"):
+            mine["failed"] = True
+            raise OSError(errno.EIO, "Input/output error")
+        return real_fstat(fd)
+    monkeypatch.setattr(v.os, "open", opening)
+    monkeypatch.setattr(v.os, "fstat", fstat)
+    with pytest.raises(VersionError, match="写入未完整确认"):
+        store.replace(target, staged, source="export", expected_sha256="")
+    assert mine.get("failed")
+
+    def still_open():
+        try:
+            st = real_fstat(mine["fd"])
+        except OSError:
+            return False
+        return (st.st_dev, st.st_ino) == mine["id"]          # 号被别的文件复用了不算没关
+    assert not still_open()                                    # 描述符已关
+    assert target.read_bytes() == staged.read_bytes() and _landing_leftovers(target.parent) == []
+    assert _after_reopen(target) == ("conflict", 0)
+    reopened = open_version_store(target.parent.parent)
+    with reopened._locked() as db:
+        states = [r[0] for r in db.execute("SELECT state FROM versions")]
+    assert states and set(states) == {"conflict"}             # 版本也是 conflict，不是 complete
+
+
 def test_new_file_and_overwrite_still_land(tmp_path):
     store, target, staged = _new_file_world(tmp_path)
     got = store.replace(target, staged, source="export", expected_sha256="")

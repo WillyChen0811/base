@@ -129,8 +129,13 @@ def test_本机目的不经代理():
     try:
         wgnet.configure(stub.addr)
         for h in ("127.0.0.1", "localhost"):
-            wgnet.tcp(h, t.getsockname()[1], 3).close()
+            # 两次连接都及时接收，避免小监听队列在部分系统上拒绝第二次连接。
+            with wgnet.tcp(h, t.getsockname()[1], 3):
+                t.settimeout(3)
+                conn, _ = t.accept()
+                conn.close()
     finally:
+        t.close()
         stub.stop()
     assert stub.seen == []
 

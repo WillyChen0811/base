@@ -56,12 +56,12 @@ def is_local(host: str) -> bool:
         return False
 
 
-def route(host: str) -> Optional[Tuple[str, int]]:
+def route(host: str, *, strict: bool = False) -> Optional[Tuple[str, int]]:
     """返回该目的该走的代理；None 表示系统直连（本机目的，或 strict=False 且没配置）。
     strict 且没配置抛 OSError。"""
     if is_local(host):
         return None
     p = get_proxy()
-    if p is None and is_strict():
+    if p is None and (strict or is_strict()):
         raise OSError("wgnet 没有配置 wgtund 代理口（strict 模式不允许直连），请先 wgnet.configure(...)")
     return p

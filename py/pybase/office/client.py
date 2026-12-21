@@ -1,36 +1,40 @@
-"""Word→PDF 转换服务的客户端 —— 跨平台，经 wgnet.http。
-
-输入输出都是 bytes，不落盘：docx 字节直接作为请求体发出，PDF 字节直接从响应体
-读回。协议细节（query 参数、错误 JSON 格式、错误码含义）见 `pybase.office`
-模块文档字符串。
-"""
+"""通过严格 wgnet 路由访问 Office 转换服务。"""
 
 import http.client
 import json
-import logging
+import math
+import re
+import ssl
 import time
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.parse import unquote, urlencode
+from urllib.parse import unquote, urlencode, urlsplit
 
 from .. import wgnet
-
 from .errors import (
     AuthenticationError,
     ConnectionUnavailableError,
     ConversionFailedError,
     ConversionTimeoutError,
-    OfficeClientError,
+    ForbiddenError,
     OfficeProtocolError,
     PayloadTooLargeError,
+    RateLimitError,
     ServiceBusyError,
 )
 
-logger = logging.getLogger(__name__)
-
-# 服务端状态码 -> 客户端异常类型的直接映射。不在表里的（比如 500 conversion_failed）
-# 走 _map_error 里的兜底逻辑。
-_STATUS_TO_ERROR = {
+_MAX_INPUT = 32 * 1024**2
+_MAX_OUTPUT = 64 * 1024**2
+_MAX_JSON = 64 * 1024
+_FORMATS = {("docx", "pdf"), ("docx", "docx"), ("xlsx", "pdf"), ("pptx", "pdf"), ("ppt", "pptx")}
+_MEDIA_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+_ZIP = b"PK\x03\x04"
+_OLE = bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1")
+_STATUS_ERRORS = {
     401: AuthenticationError,
     413: PayloadTooLargeError,
     503: ServiceBusyError,
@@ -39,139 +43,269 @@ _STATUS_TO_ERROR = {
 
 
 @dataclass
+class OfficeConvertResult:
+    data: bytes = field(repr=False)
+    page_count: Optional[int]
+    warnings: list[str] = field(default_factory=list, repr=False)
+
+
+@dataclass
 class ConvertResult:
-    """一次成功转换的结果。
-
-    warnings 非空时 PDF 内容可能不完全准（见 `pybase.office` 模块文档的 HTTP 协议
-    一节），调用方该按需要提示用户或记日志，别当作"完全正常"。
-    """
-    pdf_bytes: bytes
+    """旧 WordPdfClient 的转换结果。"""
+    pdf_bytes: bytes = field(repr=False)
     page_count: int
-    warnings: list = field(default_factory=list)
+    warnings: list = field(default_factory=list, repr=False)
 
 
-class WordPdfClient:
-    """Word→PDF 转换服务的客户端。
+def _endpoint(value, *, tls_required):
+    try:
+        parts = urlsplit(value)
+        schemes = ("https",) if tls_required else ("https", "http")
+        if (
+            parts.scheme in schemes and parts.hostname and parts.username is None
+            and parts.port != 0 and not any(c in value for c in "?#\\")
+            and all(32 < ord(c) < 127 for c in value)
+        ):
+            return value.rstrip("/")
+    except (ValueError, TypeError):
+        pass
+    raise OfficeProtocolError("Office 服务地址无效")
 
-    **只对"连不上"和"忙（503）"做有限次退避重试**——这两种是暂态，等一下大概率
-    能好；鉴权失败、请求过大、转换失败（500）都是确定性的，同一份 docx 重试
-    结果不会变，不重试，直接把异常抛给调用方。
 
-    `timeout` 是单次 HTTP 请求的等待上限，要盖过服务端 `--task-timeout` 加一点
-    余量（服务端会在到点后自己返回 504，不需要客户端去猜服务端超时点），否则
-    客户端会先于服务端超时而拿不到明确的错误分类。
-    """
-
-    def __init__(
-        self,
-        endpoint: str,
-        token: Optional[str] = None,
-        timeout: float = 180.0,
-        max_retries: int = 3,
-        retry_interval: float = 2.0,
+def _timeout(value):
+    if (
+        isinstance(value, bool) or not isinstance(value, (int, float))
+        or not math.isfinite(value) or value <= 0
     ):
-        self.endpoint = endpoint.rstrip("/")
+        raise OfficeProtocolError("Office 超时必须是有限正数")
+    return value
+
+
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ConversionTimeoutError("Office 请求期限已到")
+    return remaining
+
+
+def _read(response, limit, *, require_length=False):
+    lengths = response.headers.get_all("Content-Length", [])
+    length = None
+    if lengths:
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,20}", lengths[0]):
+            raise OfficeProtocolError("Office 响应长度无效")
+        length = int(lengths[0])
+        if length > limit:
+            raise PayloadTooLargeError("Office 响应超过大小上限")
+    if require_length and (length is None or response.headers.get("Transfer-Encoding") is not None):
+        raise OfficeProtocolError("Office 响应缺少有效的 Content-Length")
+    body = response.read(limit + 1)
+    if len(body) > limit:
+        raise PayloadTooLargeError("Office 响应超过大小上限")
+    if length is not None and length != len(body):
+        raise OfficeProtocolError("Office 响应不完整")
+    return body
+
+
+def _json_object(body):
+    try:
+        value = json.loads(body)
+        if isinstance(value, dict):
+            return value
+    except (ValueError, RecursionError):
+        pass
+    raise OfficeProtocolError("Office JSON 响应无效")
+
+
+def _warnings(response, *, legacy):
+    values = response.headers.get_all("X-Warnings", [])
+    if not values:
+        return []
+    try:
+        if not legacy and len(values) != 1:
+            raise ValueError
+        parsed = json.loads(unquote(values[0], errors="strict"))
+        if isinstance(parsed, list) and (legacy or all(isinstance(item, str) for item in parsed)):
+            return parsed
+        if legacy:
+            return [str(parsed)]
+    except (ValueError, RecursionError):
+        pass
+    if legacy:
+        return []
+    raise OfficeProtocolError("Office 警告响应头无效")
+
+
+def _pages(response, *, legacy, paginated=True):
+    values = response.headers.get_all("X-Page-Count", [])
+    if legacy:
+        try:
+            return int(values[0]) if values else 0
+        except ValueError:
+            return 0
+    if not paginated and not values:
+        return None
+    if paginated and len(values) == 1 and re.fullmatch(r"[0-9]{1,20}", values[0]):
+        count = int(values[0])
+        if count > 0:
+            return count
+    raise OfficeProtocolError("Office 页数响应头无效")
+
+
+class _Client:
+    def __init__(self, endpoint, token, timeout, max_retries, ca_file, *, legacy):
+        self._legacy = legacy
+        self.endpoint = _endpoint(endpoint, tls_required=not legacy)
+        if not (legacy and token in (None, "")) and (
+            not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token)
+        ):
+            raise OfficeProtocolError("Office 凭据格式无效")
         self.token = token
-        self.timeout = timeout
+        self.timeout = _timeout(timeout)
+        if type(max_retries) is not int or max_retries < 0:
+            raise OfficeProtocolError("Office 重试次数必须是非负整数")
         self.max_retries = max_retries
-        self.retry_interval = retry_interval
+        try:
+            self._context = ssl.create_default_context(cafile=ca_file) if self.endpoint.startswith("https:") else None
+        except (OSError, ValueError, TypeError):
+            raise OfficeProtocolError("无法加载 Office TLS 信任配置") from None
 
-    def _headers(self) -> dict:
-        headers = {}
-        if self.token:
-            headers["X-Office-Token"] = self.token
-        return headers
+    def _headers(self):
+        if not self.token:
+            return {}
+        if self._legacy:
+            return {"X-Office-Token": self.token}
+        return {"Authorization": f"Bearer {self.token}"}
 
-    def convert(self, docx_bytes: bytes, update_fields: bool = True) -> ConvertResult:
-        """转换一份 docx。update_fields=True 时服务端会更新域/目录并重新分页
-        （生成端 python-docx 算不出真实页码，这是拿到准确页码的唯一办法）。"""
-        url = f"{self.endpoint}/convert"
-        params = {"update_fields": "1" if update_fields else "0"}
+    def _map_error(self, response):
+        status = response.status
+        message = f"Office 服务返回 HTTP {status}"
+        if not self._legacy:
+            if status == 403:
+                return ForbiddenError(message)
+            if status == 429:
+                retry_after = response.headers.get("Retry-After", "")
+                seconds = int(retry_after) if re.fullmatch(r"[0-9]{1,20}", retry_after) else None
+                return RateLimitError(message, retry_after=seconds)
+        cls = _STATUS_ERRORS.get(status, ConversionFailedError if status >= 500 else OfficeProtocolError)
+        return cls(message)
 
-        attempt = 0
-        while True:
-            attempt += 1
+    def _retry_busy(self, response):
+        if self._legacy:
+            return True
+        if self._media_type(response) != "application/json":
+            return False
+        try:
+            code = _json_object(_read(response, _MAX_JSON)).get("error")
+        except TimeoutError:
+            raise
+        except (OfficeProtocolError, PayloadTooLargeError, OSError, http.client.HTTPException):
+            return False
+        return code in ("busy", "not_ready")
+
+    def _request(self, method, path, deadline, data=None, dst=None):
+        url = f"{self.endpoint}/{path}"
+        retries = self.max_retries if method == "POST" else 0
+        for attempt in range(retries + 1):
+            remaining = _remaining(deadline)
+            headers = self._headers()
+            if method == "POST" and not self._legacy:
+                headers["Content-Type"] = "application/octet-stream"
+                headers["X-Timeout-Ms"] = str(int(min(600, max(1, remaining - 5)) * 1000))
             try:
-                resp = wgnet.http.post(
-                    f"{url}?{urlencode(params)}", docx_bytes,
-                    self._headers(), timeout=self.timeout,
-                )
-            except TimeoutError as e:
-                # 客户端本地等到没等到——不重试：如果是服务端卡住了，重试大概率
-                # 还是卡住（队列里排在后面）；如果只是网络抖了一下，交给下面
-                # 的 RequestException 分支处理更合适，Timeout 单独判是为了不
-                # 把它误判成"连不上"从而做无意义的重试消耗调用方的耐心。
-                raise ConversionTimeoutError(f"客户端等待超时（{self.timeout}s 未收到响应）: {e}") from e
-            except (OSError, http.client.HTTPException) as e:
-                if attempt <= self.max_retries:
-                    logger.warning(
-                        "连接 office 服务失败，%.1fs 后重试(%d/%d): %s",
-                        self.retry_interval, attempt, self.max_retries, e,
-                    )
-                    time.sleep(self.retry_interval)
-                    continue
-                raise ConnectionUnavailableError(f"连不上 office 服务 {self.endpoint}: {e}") from e
+                with wgnet.http.request(
+                    method, url, headers, data, timeout=remaining, stream=True,
+                    context=self._context, follow_redirects=False, strict=True, deadline=deadline,
+                ) as response:
+                    if response.status == 200:
+                        result = self._success(response, dst)
+                        _remaining(deadline)
+                        return result
+                    error = self._map_error(response)
+                    if response.status != 503 or attempt == retries or not self._retry_busy(response):
+                        raise error
+            except TimeoutError:
+                raise ConversionTimeoutError("Office 请求期限已到") from None
+            except wgnet.http.ConnectError:
+                error = ConnectionUnavailableError("无法建立 Office 服务连接")
+                if attempt == retries:
+                    raise error from None
+            except ssl.SSLError:
+                raise OfficeProtocolError("Office TLS 握手或传输失败") from None
+            except (OSError, http.client.HTTPException, ValueError):
+                raise OfficeProtocolError("Office HTTP 传输失败") from None
 
-            if resp.status == 200:
-                page_count = 0
-                try:
-                    page_count = int(resp.headers.get("X-Page-Count", 0) or 0)
-                except ValueError:
-                    pass
-                warnings = self._parse_warnings(resp)
-                return ConvertResult(pdf_bytes=resp.body, page_count=page_count, warnings=warnings)
-
-            error_code, message = self._parse_error(resp)
-
-            if resp.status == 503 and attempt <= self.max_retries:
-                logger.warning(
-                    "office 服务繁忙(503)，%.1fs 后重试(%d/%d): %s",
-                    self.retry_interval, attempt, self.max_retries, message,
-                )
-                time.sleep(self.retry_interval)
-                continue
-
-            raise self._map_error(resp.status, error_code, message)
+            delay = self.retry_interval if self._legacy else 2 ** min(attempt, 3)
+            if delay >= _remaining(deadline):
+                raise error
+            time.sleep(delay)
 
     def health(self) -> dict:
-        url = f"{self.endpoint}/health"
-        try:
-            resp = wgnet.http.get(url, self._headers(), timeout=self.timeout)
-        except (OSError, http.client.HTTPException) as e:
-            raise ConnectionUnavailableError(f"连不上 office 服务 {self.endpoint}: {e}") from e
-        if resp.status != 200:
-            error_code, message = self._parse_error(resp)
-            raise self._map_error(resp.status, error_code, message)
-        return resp.json()
+        return self._request("GET", "health", time.monotonic() + self.timeout)
+
+    def _success(self, response, dst):
+        if dst is None:
+            if not self._legacy and self._media_type(response) != "application/json":
+                raise OfficeProtocolError("Office 健康响应类型无效")
+            return _json_object(_read(response, _MAX_JSON))
+        if self._legacy:
+            return ConvertResult(
+                _read(response, _MAX_OUTPUT), _pages(response, legacy=True),
+                _warnings(response, legacy=True),
+            )
+        if self._media_type(response) != _MEDIA_TYPES[dst]:
+            raise OfficeProtocolError("Office 转换响应类型无效")
+        body = _read(response, _MAX_OUTPUT, require_length=True)
+        if not body.startswith(b"%PDF-" if dst == "pdf" else _ZIP):
+            raise OfficeProtocolError("Office 转换响应文件签名无效")
+        return OfficeConvertResult(
+            body, _pages(response, legacy=False, paginated=dst != "pptx"),
+            _warnings(response, legacy=False),
+        )
 
     @staticmethod
-    def _parse_error(resp) -> "tuple[str, str]":
-        try:
-            body = resp.json()
-            return body.get("error", "unknown"), body.get("message", resp.text)
-        except ValueError:
-            return "unknown", (resp.text or f"HTTP {resp.status}")
+    def _media_type(response):
+        values = response.headers.get_all("Content-Type", [])
+        return values[0].split(";", 1)[0].strip().lower() if len(values) == 1 else None
 
-    @staticmethod
-    def _parse_warnings(resp) -> list:
-        """解析成功响应里的 X-Warnings 头（URL 编码的 JSON 数组）。解析不出来
-        就当没有——warnings 本身是锦上添花的诊断信息，不该因为它解析失败而
-        让一次成功的转换报错。"""
-        raw = resp.headers.get("X-Warnings")
-        if not raw:
-            return []
-        try:
-            parsed = json.loads(unquote(raw))
-            return parsed if isinstance(parsed, list) else [str(parsed)]
-        except (ValueError, TypeError) as e:
-            logger.warning("解析 X-Warnings 响应头失败（忽略）: %s", e)
-            return []
 
-    @staticmethod
-    def _map_error(status_code: int, error_code: str, message: str) -> OfficeClientError:
-        cls = _STATUS_TO_ERROR.get(status_code)
-        if cls is not None:
-            return cls(message)
-        if error_code == "conversion_failed" or status_code >= 500:
-            return ConversionFailedError(message)
-        return OfficeProtocolError(f"HTTP {status_code} [{error_code}]: {message}")
+class OfficeClient(_Client):
+    """通用 HTTPS 客户端，endpoint 含部署指定的服务前缀。
+
+    timeout 覆盖连接、读写和退避。max_retries 是首次尝试之外的重试上限。
+    """
+
+    def __init__(self, endpoint, token, timeout=180, max_retries=3, ca_file=None):
+        super().__init__(endpoint, token, timeout, max_retries, ca_file, legacy=False)
+
+    def convert(self, data, src, dst, update_fields=None, timeout=None) -> OfficeConvertResult:
+        deadline = time.monotonic() + (self.timeout if timeout is None else _timeout(timeout))
+        if not isinstance(src, str) or not isinstance(dst, str) or (src, dst) not in _FORMATS:
+            raise OfficeProtocolError("Office 转换格式组合无效")
+        params = {"src": src, "dst": dst}
+        if update_fields is not None:
+            if type(update_fields) is not bool or src != "docx" or (dst == "docx" and not update_fields):
+                raise OfficeProtocolError("Office 转换参数 update_fields 无效")
+            params["update_fields"] = "1" if update_fields else "0"
+        if not isinstance(data, bytes):
+            raise OfficeProtocolError("Office 转换输入必须是 bytes")
+        if len(data) > _MAX_INPUT:
+            raise PayloadTooLargeError("Office 转换输入超过大小上限")
+        if not data.startswith(_OLE if src == "ppt" else _ZIP):
+            raise OfficeProtocolError("Office 转换输入文件签名无效")
+        return self._request("POST", f"convert?{urlencode(params)}", deadline, data, dst)
+
+
+class WordPdfClient(_Client):
+    """旧 Word PDF 客户端，保留构造参数、鉴权头、请求格式及返回类型。"""
+
+    def __init__(self, endpoint, token=None, timeout=180.0, max_retries=3, retry_interval=2.0, *, ca_file=None):
+        super().__init__(endpoint, token, timeout, max_retries, ca_file, legacy=True)
+        self.retry_interval = retry_interval
+
+    def convert(self, docx_bytes: bytes, update_fields: bool = True) -> ConvertResult:
+        query = "1" if update_fields else "0"
+        return self._request(
+            "POST", f"convert?update_fields={query}", time.monotonic() + self.timeout,
+            docx_bytes, "pdf",
+        )

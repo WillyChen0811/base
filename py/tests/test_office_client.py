@@ -5,15 +5,21 @@ HTTP 服务器，按测试预先编排好的响应顺序应答，验证客户端
 和重试行为，跟真实转换逻辑无关。
 """
 
+import datetime
 import http.server
 import json
 import socket
+import ssl
 import threading
+import time
+from urllib.parse import quote
 
 import pytest
 
-from pybase.office import errors as office_errors
+from pybase import wgnet
+from pybase.office import OfficeClient, errors as office_errors
 from pybase.office.client import WordPdfClient
+from test_socks5 import Stub
 
 
 @pytest.fixture(autouse=True)
@@ -36,14 +42,17 @@ def _free_port() -> int:
 class _ScriptedServer:
     """按顺序吐出预先编排好的响应，每次请求消耗一条；空了就 500。"""
 
-    def __init__(self, responses):
+    def __init__(self, responses, tls=None):
         self.responses = list(responses)
         self.calls = []
         self.headers_seen = []
-        port = _free_port()
-        self.port = port
-        self.httpd = http.server.HTTPServer(("127.0.0.1", port), self._make_handler())
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.httpd = http.server.HTTPServer(("127.0.0.1", 0), self._make_handler())
+        self.port = self.httpd.server_port
+        if tls:
+            self.httpd.socket = tls.wrap_socket(self.httpd.socket, server_side=True)
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True,
+        )
         self.thread.start()
 
     @property
@@ -71,7 +80,13 @@ class _ScriptedServer:
                 for k, v in headers.items():
                     self.send_header(k, v)
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    if callable(body):
+                        body(self.wfile)
+                    else:
+                        self.wfile.write(body)
+                except OSError:
+                    pass
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", 0))
@@ -148,7 +163,7 @@ def test_conversion_failed_maps_to_conversion_failed_error():
     server = _ScriptedServer([_json_response(500, {"error": "conversion_failed", "message": "COM 出错了"})])
     try:
         client = WordPdfClient(server.base_url, max_retries=0)
-        with pytest.raises(office_errors.ConversionFailedError, match="COM 出错了"):
+        with pytest.raises(office_errors.ConversionFailedError, match="HTTP 500"):
             client.convert(b"x")
     finally:
         server.stop()
@@ -243,3 +258,228 @@ def test_no_token_header_when_not_configured():
         assert "X-Office-Token" not in server.headers_seen[0]
     finally:
         server.stop()
+
+
+_HOST = "office.example.invalid"
+_ZIP_SAMPLE = b"PK\x03\x04synthetic"
+_OLE_SAMPLE = bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1") + b"synthetic"
+_SAMPLE_TOKEN = "synthetic-office-token"
+
+
+@pytest.fixture(scope="module")
+def tls_files(tmp_path_factory):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    folder = tmp_path_factory.mktemp("office-tls")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic CA")])
+    leaf_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, _HOST)])
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+
+    def certificate(subject, public_key):
+        return (
+            x509.CertificateBuilder().subject_name(subject).issuer_name(ca_name)
+            .public_key(public_key).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=1))
+        )
+
+    ca = certificate(ca_name, ca_key.public_key()).add_extension(
+        x509.BasicConstraints(ca=True, path_length=0), critical=True,
+    ).sign(ca_key, hashes.SHA256())
+    leaf = certificate(leaf_name, leaf_key.public_key()).add_extension(
+        x509.SubjectAlternativeName([x509.DNSName(_HOST)]), critical=False,
+    ).sign(ca_key, hashes.SHA256())
+    ca_file, cert_file, key_file = (folder / name for name in ("ca.pem", "leaf.pem", "key.pem"))
+    ca_file.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    cert_file.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    key_file.write_bytes(leaf_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+    ))
+    return ca_file, cert_file, key_file
+
+
+@pytest.fixture
+def office_gateway(tls_files, monkeypatch):
+    ca_file, cert_file, key_file = tls_files
+    monkeypatch.setattr(wgnet.config, "_proxy", None)
+    monkeypatch.setattr(wgnet.config, "_strict", False)
+    instances = []
+
+    def start(responses):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert_file, key_file)
+        server = _ScriptedServer(responses, tls=ctx)
+        stub = Stub(forward=server.httpd.server_address)
+        instances.append((server, stub))
+        monkeypatch.setenv(wgnet.config.ENV_PROXY, stub.addr)
+        return f"https://{_HOST}:{server.port}/office", ca_file, server, stub
+
+    yield start
+    for server, stub in instances:
+        stub.stop()
+        server.stop()
+
+
+def test_office_pdf_and_health_over_strict_wgnet(office_gateway, monkeypatch):
+    status, headers, body = _pdf_response()
+    warnings = ["hidden_slides_omitted: 2", "一样的警告"]
+    headers["X-Warnings"] = quote(json.dumps(warnings, ensure_ascii=False))
+    health = {"ready": True, "capabilities": ["pptx->pdf"]}
+    url, ca, server, stub = office_gateway([(status, headers, body), _json_response(200, health)])
+    resolve = socket.getaddrinfo
+
+    def reject_target_dns(host, *args, **kwargs):
+        assert host != _HOST
+        return resolve(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", reject_target_dns)
+    client = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca)
+    result = client.convert(_ZIP_SAMPLE, "pptx", "pdf", timeout=12)
+    assert (result.data, result.page_count, result.warnings) == (body, 3, warnings)
+    assert client.health() == health
+    assert server.calls == ["/office/convert?src=pptx&dst=pdf", "/office/health"]
+    assert [item[1] for item in stub.seen] == [_HOST, _HOST]
+    for seen in server.headers_seen:
+        assert seen.get("Authorization") == "Bearer " + _SAMPLE_TOKEN
+        assert "X-Office-Token" not in seen
+    assert 1000 <= int(server.headers_seen[0]["X-Timeout-Ms"]) <= 7000
+
+
+def test_office_strict_without_proxy(monkeypatch):
+    monkeypatch.setattr(wgnet.config, "_proxy", None)
+    monkeypatch.setattr(wgnet.config, "_strict", False)
+    monkeypatch.delenv(wgnet.config.ENV_PROXY, raising=False)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("strict 模式下发生了直连")
+
+    monkeypatch.setattr(socket, "create_connection", unexpected)
+    with pytest.raises(office_errors.ConnectionUnavailableError):
+        OfficeClient(f"https://{_HOST}", _SAMPLE_TOKEN).health()
+
+
+@pytest.mark.parametrize("trust_ca, host_matches", [(False, True), (True, False)])
+def test_office_rejects_bad_tls(office_gateway, trust_ca, host_matches):
+    url, ca, server, stub = office_gateway([])
+    if not host_matches:
+        url = url.replace(_HOST, "other.example.invalid")
+    with pytest.raises(office_errors.OfficeProtocolError, match="TLS"):
+        OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca if trust_ca else None).health()
+    assert server.calls == []
+    assert len(stub.seen) == 1
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_office_refuses_redirect(office_gateway, legacy):
+    headers = {"Location": "https://other.example.invalid/collect", "Content-Length": "0"}
+    if legacy:
+        server = _ScriptedServer([(307, headers, b"")])
+        try:
+            with pytest.raises(office_errors.OfficeProtocolError, match="307"):
+                WordPdfClient(server.base_url, _SAMPLE_TOKEN).convert(_ZIP_SAMPLE)
+            assert len(server.calls) == 1
+        finally:
+            server.stop()
+        return
+    url, ca, server, stub = office_gateway([(307, headers, b"")])
+    with pytest.raises(office_errors.OfficeProtocolError, match="307"):
+        OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca).convert(_ZIP_SAMPLE, "docx", "pdf")
+    assert len(server.calls) == len(stub.seen) == 1
+
+
+@pytest.mark.parametrize("status, code, error", [
+    (403, "forbidden", office_errors.ForbiddenError),
+    (429, "rate_limited", office_errors.RateLimitError),
+    (502, "upstream_error", office_errors.ConversionFailedError),
+    (503, "queue_timeout", office_errors.ServiceBusyError),
+    (503, "auth_unavailable", office_errors.ServiceBusyError),
+    (504, "upstream_timeout", office_errors.ConversionTimeoutError),
+])
+def test_office_errors_are_safe_and_not_retried(office_gateway, caplog, status, code, error):
+    status, headers, body = _json_response(status, {"error": code, "message": _SAMPLE_TOKEN})
+    headers["Retry-After"] = "2"
+    url, ca, server, _ = office_gateway([(status, headers, body)])
+    client = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca)
+    with pytest.raises(error) as failure:
+        client.convert(_ZIP_SAMPLE, "docx", "pdf")
+    if status == 429:
+        assert failure.value.retry_after == 2
+    assert _SAMPLE_TOKEN not in (str(failure.value) + caplog.text)
+    assert len(server.calls) == 1
+
+
+def test_office_retries_busy_and_uses_remaining_budget(office_gateway):
+    url, ca, server, _ = office_gateway([_json_response(503, {"error": "busy"}), _pdf_response()])
+    client = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca, max_retries=1)
+    assert client.convert(_ZIP_SAMPLE, "docx", "pdf", update_fields=False, timeout=10).page_count == 3
+    assert len(server.calls) == 2
+    assert server.calls[0].endswith("update_fields=0")
+    first, second = [int(h["X-Timeout-Ms"]) for h in server.headers_seen]
+    assert 1000 <= second < first <= 5000
+
+
+def test_office_deadline_covers_trickled_body(office_gateway):
+    def trickle(stream):
+        for byte in b"%PDF-1.4 synthetic slow body":
+            stream.write(bytes([byte]))
+            time.sleep(0.06)
+
+    url, ca, server, _ = office_gateway([
+        (200, {"Content-Type": "application/pdf", "Content-Length": "28", "X-Page-Count": "1"}, trickle),
+    ])
+    client = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca)
+    start = time.monotonic()
+    with pytest.raises(office_errors.ConversionTimeoutError):
+        client.convert(_ZIP_SAMPLE, "docx", "pdf", timeout=0.35)
+    assert time.monotonic() - start < 1.2
+    assert len(server.calls) == 1
+
+
+@pytest.mark.parametrize("src,dst,data,media,pages", [
+    ("docx", "docx", _ZIP_SAMPLE, "wordprocessingml.document", 2),
+    ("ppt", "pptx", _OLE_SAMPLE, "presentationml.presentation", None),
+])
+def test_office_ooxml_response(office_gateway, src, dst, data, media, pages):
+    headers = {
+        "Content-Type": "application/vnd.openxmlformats-officedocument." + media,
+        "Content-Length": str(len(_ZIP_SAMPLE)),
+    }
+    if pages is not None:
+        headers["X-Page-Count"] = str(pages)
+    url, ca, _, _ = office_gateway([(200, headers, _ZIP_SAMPLE)])
+    result = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca).convert(data, src, dst)
+    assert result.data == _ZIP_SAMPLE and result.page_count == pages
+
+
+@pytest.mark.parametrize("header,value,error", [
+    ("Content-Type", "text/html", office_errors.OfficeProtocolError),
+    ("Content-Length", str(64 * 1024**2 + 1), office_errors.PayloadTooLargeError),
+    ("Content-Length", "100", office_errors.OfficeProtocolError),
+    ("X-Page-Count", "0", office_errors.OfficeProtocolError),
+    ("X-Warnings", "malformed", office_errors.OfficeProtocolError),
+])
+def test_office_rejects_invalid_response(office_gateway, header, value, error):
+    status, headers, body = _pdf_response()
+    headers[header] = value
+    url, ca, _, _ = office_gateway([(status, headers, body)])
+    with pytest.raises(error):
+        OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca).convert(_ZIP_SAMPLE, "xlsx", "pdf")
+
+
+def test_office_rejects_signatures_and_options(office_gateway):
+    status, headers, body = _pdf_response(body=b"wrong signature")
+    url, ca, server, _ = office_gateway([(status, headers, body)])
+    client = OfficeClient(url, _SAMPLE_TOKEN, ca_file=ca)
+    for args in [(b"wrong", "docx", "pdf"), (_ZIP_SAMPLE, "docx", "docx", False),
+                 (_ZIP_SAMPLE, "xlsx", "pdf", True), (_ZIP_SAMPLE, "xls", "pdf")]:
+        with pytest.raises(office_errors.OfficeProtocolError):
+            client.convert(*args)
+    assert server.calls == []
+    with pytest.raises(office_errors.OfficeProtocolError, match="文件签名"):
+        client.convert(_ZIP_SAMPLE, "docx", "pdf")
+    assert len(server.calls) == 1

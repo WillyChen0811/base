@@ -137,6 +137,9 @@ def test_没配代理照旧系统直连():
     t = Tcp("127.0.0.1", port, 3)
     t.connect()
     assert t.connected
+    srv.settimeout(3)
+    conn, _ = srv.accept()
+    conn.close()
     t.close()
     assert smbstorage._tcp_probe("127.0.0.1", port, 3) is True
     srv.close()

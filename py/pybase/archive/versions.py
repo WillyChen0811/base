@@ -2,7 +2,8 @@
 
 The project-local SQLite ledger is authoritative; its JSON export travels with
 snapshots and permits rebuilding a missing ledger. Working paths are relative so
-moving a complete project does not change file identities. No hard links.
+moving a complete project does not change file identities. No hard links
+(new files are landed exclusively via a transient link whose temporary name is removed at once).
 
 不变量：所有版本（含正位上那一版）都在库里，正位文件只是选中那一版的一份拷贝，
 所以覆盖永远不会丢东西（覆盖前 `ensure_stored()`/`_capture_locked()` 一句即可）。
@@ -16,6 +17,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import threading
 import uuid
@@ -141,6 +143,57 @@ def is_managed(path, *, allow_project_link=None, is_project_layout=None):
         return open_version_store(folder, allow_project_link=allow_project_link).contains(path)
     except Exception as exc:
         raise VersionError(f"无法确认文档保护状态，已停止清理：{exc}") from exc
+
+
+class _LandUnconfirmed(VersionError):
+    """独占创建的退路上，`path` 已经建出来之后出的事：正位上的是不是这次写的、写全没有，说不准。
+    `replace()` 把这次的版本与事件记成 conflict（不留 prepared 让下次打开按内容判），报写入未确认。"""
+
+
+def _same_file(mine, path):
+    """`path` 现在是不是 `mine`（自己那个文件描述符 fstat 的结果）指的那个文件：按 dev/ino 认，不按名字认。"""
+    try:
+        now = os.lstat(path)
+    except OSError:
+        return False
+    return (now.st_dev, now.st_ino) == (mine.st_dev, mine.st_ino)
+
+
+def _land_exclusive(tmp, path):
+    """把写好的 `tmp` 落到原本空着的 `path`；`path` 已存在就抛 FileExistsError，什么都不改。
+
+    先用硬链接：要么整份出现、要么不动，成功后删掉临时名（不留第二个名字）。所在文件系统
+    不支持硬链接时退回独占创建再拷内容（`_copy_exclusive`）。"""
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        _copy_exclusive(tmp, path)
+    os.unlink(tmp)
+
+
+def _copy_exclusive(tmp, path):
+    """独占创建（O_EXCL）`path`，经同一个文件描述符拷内容、设权限，**之后不再按路径动它**。
+
+    建好之后别处随时可能把 `path` 换成别的文件，按路径删或改就可能落到别人的文件上：
+    所以写一半出错**不删**正位，留现场报写入未确认（临时件 `tmp` 由调用方清）；写完再按身份
+    （dev/ino）核对一次，已经不是自己建的那份也报写入未确认，不算写成。"""
+    mode = stat.S_IMODE(os.stat(tmp).st_mode)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out, open(tmp, "rb") as src:
+            # 身份在拷之前、描述符交给 with 之后取：取失败也照样关描述符、按写入未确认收尾
+            mine = os.fstat(out.fileno())
+            shutil.copyfileobj(src, out)
+            out.flush()
+            if hasattr(os, "fchmod"):
+                os.fchmod(out.fileno(), mode)
+            os.fsync(out.fileno())
+    except Exception as exc:
+        raise _LandUnconfirmed(f"写入中途出错（{exc}），已建出的目标文件没有删，留现场待核对") from exc
+    if not _same_file(mine, path):
+        raise _LandUnconfirmed("目标位置在写入期间被换成了别的文件，没有动它")
 
 
 class VersionStore:
@@ -753,10 +806,40 @@ class VersionStore:
                 if (self._digest(path) if path.is_file() else "") != current:
                     raise VersionConflict("原文件在操作期间已改变，已停止覆盖")
                 self._safe(path)
-                os.replace(tmp, path)
+                if current:
+                    os.replace(tmp, path)
+                else:
+                    # 正位原本是空的（新建）：比对之后才出现的文件不是要覆盖的那份。
+                    # 用"目标已存在就失败"的方式落盘，撞上了按冲突停，不碰别人的字节
+                    try:
+                        _land_exclusive(tmp, path)
+                    except FileExistsError:
+                        raise VersionConflict("目标位置在操作期间出现了文件，已停止写入") from None
                 db.execute("UPDATE versions SET state='complete' WHERE id=?", (new["id"],))
                 db.execute("UPDATE events SET status='complete',message='已写入并留存版本' WHERE id=?", (event_id,))
                 self._flush(db, True)
+            except VersionConflict:
+                # 落盘之前就停了，正位没动：这次准备的版本作废、事件收尾（收尾失败也照样报冲突，
+                # 下次打开 `_recover()` 会按现场字节核对）
+                try:
+                    db.execute("UPDATE versions SET state='aborted' WHERE id=?", (new["id"],))
+                    db.execute("UPDATE events SET status='aborted',message='写入前目标已改变，未写入' WHERE id=?",
+                               (event_id,))
+                    self._flush(db, True)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            except _LandUnconfirmed as exc:
+                # 正位上的不一定是这次写的（可能是别处换进来的同样字节）：明确记成 conflict，
+                # 不留 prepared——下次打开按内容核对会把它判成 complete
+                try:
+                    db.execute("UPDATE versions SET state='conflict' WHERE id=?", (new["id"],))
+                    db.execute("UPDATE events SET status='conflict',message=? WHERE id=?",
+                               (f"写入未确认，保留现场待核对：{exc}", event_id))
+                    self._flush(db, True)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise VersionError(f"写入未完整确认，旧版已保留；请刷新核对：{exc}") from exc
             except Exception as exc:
                 # Prepared state is durable. The next open reconciles actual
                 # bytes; never roll back over an external writer's new content.

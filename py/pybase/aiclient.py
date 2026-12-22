@@ -1,7 +1,7 @@
 """OpenAI 兼容接口客户端(标准库实现,filecore 与 backend 共用)。
 
 chat.completions:非流式取完整文本,流式逐 delta 回调。json_mode 请求失败时自动
-降级为普通模式重试一次(部分本地服务不支持 response_format)。
+降级为普通模式重试一次(部分本地服务不支持 response_format)。拒绝 HTTP 重定向。
 
 embeddings:批量文本转向量,按返回的 index 排回请求顺序(部分实现不保证顺序);
 返回数量跟输入数量不一致视为接口错误。
@@ -19,6 +19,10 @@ class AiCanceled(Exception):
 
 class AiRequestError(Exception):
     """AI 接口调用失败"""
+
+
+class _AiRedirectError(AiRequestError):
+    """接口返回重定向，停止并保留原请求地址。"""
 
 
 def _join_endpoint(base_url: str, path: str) -> str:
@@ -71,6 +75,8 @@ class LlmClient:
         self._check_cancel(cancel_event)
         try:
             return self._request(messages, json_mode, on_delta, cancel_event)
+        except _AiRedirectError:
+            raise
         except AiRequestError:
             if not json_mode:
                 raise
@@ -98,7 +104,9 @@ class LlmClient:
         headers.update(self.extra_headers)
         try:
             with wgnet.http.post(self.embeddings_endpoint, json.dumps(body).encode("utf-8"), headers,
-                                 timeout=self.timeout) as response:
+                                 timeout=self.timeout, follow_redirects=False) as response:
+                if 300 <= response.status < 400:
+                    raise _AiRedirectError(f"AI 接口拒绝重定向（HTTP {response.status}）")
                 if response.status >= 400:
                     raise AiRequestError(_http_error(response))
                 data = response.json()
@@ -145,7 +153,9 @@ class LlmClient:
         headers.update(self.extra_headers)
         try:
             with wgnet.http.post(self.endpoint, json.dumps(body).encode("utf-8"), headers,
-                                 timeout=self.timeout, stream=bool(on_delta)) as response:
+                                 timeout=self.timeout, stream=bool(on_delta), follow_redirects=False) as response:
+                if 300 <= response.status < 400:
+                    raise _AiRedirectError(f"AI 接口拒绝重定向（HTTP {response.status}）")
                 if response.status >= 400:
                     raise AiRequestError(_http_error(response))
                 if on_delta:

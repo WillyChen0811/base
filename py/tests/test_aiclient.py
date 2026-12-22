@@ -239,3 +239,28 @@ def test_embed_per_call_model_overrides_default():
         assert server.requests[0][1]["model"] == "override-model"
     finally:
         server.stop()
+
+
+@pytest.mark.parametrize("operation", ["chat", "stream", "embed"])
+@pytest.mark.parametrize("status", [302, 307])
+def test_model_redirect_does_not_forward_request_or_retry(operation, status):
+    destination = _ScriptedServer([])
+    origin = _ScriptedServer([
+        (status, {"Location": destination.base_url + "/redirect"}, b""),
+    ])
+    try:
+        client = LlmClient(origin.base_url, api_key="fixture-token")
+        with pytest.raises(AiRequestError, match=f"HTTP {status}") as error:
+            if operation == "embed":
+                client.embed(["fixture input"])
+            else:
+                callback = pytest.fail if operation == "stream" else None
+                client.chat([{"role": "user", "content": "fixture input"}], on_delta=callback)
+        assert len(origin.requests) == 1
+        assert origin.request_headers[0]["authorization"] == "Bearer fixture-token"
+        assert destination.requests == []
+        assert "fixture-token" not in str(error.value)
+        assert destination.base_url not in str(error.value)
+    finally:
+        origin.stop()
+        destination.stop()

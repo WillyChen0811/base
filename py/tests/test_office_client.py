@@ -483,3 +483,54 @@ def test_office_rejects_signatures_and_options(office_gateway):
     with pytest.raises(office_errors.OfficeProtocolError, match="文件签名"):
         client.convert(_ZIP_SAMPLE, "docx", "pdf")
     assert len(server.calls) == 1
+
+
+def test_legacy_uses_configured_route_policy(monkeypatch):
+    monkeypatch.setattr(wgnet.config, "_proxy", None)
+    monkeypatch.setattr(wgnet.config, "_strict", False)
+    monkeypatch.delenv(wgnet.config.ENV_PROXY, raising=False)
+
+    server = _ScriptedServer([_pdf_response()])
+    create_connection = socket.create_connection
+
+    def connect(address, *args, **kwargs):
+        assert address == (_HOST, server.port)
+        return create_connection(("127.0.0.1", server.port), *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    client = WordPdfClient(f"http://{_HOST}:{server.port}", max_retries=0)
+    try:
+        assert client.convert(_ZIP_SAMPLE).page_count == 3
+        monkeypatch.setattr(wgnet.config, "_strict", True)
+        with pytest.raises(office_errors.ConnectionUnavailableError):
+            client.convert(_ZIP_SAMPLE)
+        assert len(server.calls) == 1
+    finally:
+        server.stop()
+
+
+def test_legacy_retries_with_a_fresh_request_budget(monkeypatch):
+    from types import SimpleNamespace
+    from pybase.office import client as client_module
+
+    delays = []
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=time.monotonic, sleep=delays.append))
+    server = _ScriptedServer([_json_response(503, {"error": "busy"}), _pdf_response()])
+    try:
+        client = WordPdfClient(server.base_url, timeout=1, retry_interval=2, max_retries=1)
+        assert client.convert(_ZIP_SAMPLE).page_count == 3
+        assert delays == [2]
+        assert len(server.calls) == 2
+    finally:
+        server.stop()
+
+
+def test_legacy_preserves_conversion_failed_code_without_echoing_message():
+    server = _ScriptedServer([_json_response(422, {"error": "conversion_failed", "message": _SAMPLE_TOKEN})])
+    try:
+        with pytest.raises(office_errors.ConversionFailedError) as failure:
+            WordPdfClient(server.base_url).convert(_ZIP_SAMPLE)
+        assert _SAMPLE_TOKEN not in str(failure.value)
+        assert len(server.calls) == 1
+    finally:
+        server.stop()

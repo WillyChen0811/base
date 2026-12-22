@@ -17,6 +17,7 @@ from .errors import (
     ConversionFailedError,
     ConversionTimeoutError,
     ForbiddenError,
+    OfficeClientError,
     OfficeProtocolError,
     PayloadTooLargeError,
     RateLimitError,
@@ -187,7 +188,17 @@ class _Client:
                 retry_after = response.headers.get("Retry-After", "")
                 seconds = int(retry_after) if re.fullmatch(r"[0-9]{1,20}", retry_after) else None
                 return RateLimitError(message, retry_after=seconds)
-        cls = _STATUS_ERRORS.get(status, ConversionFailedError if status >= 500 else OfficeProtocolError)
+        cls = _STATUS_ERRORS.get(status)
+        if cls is None:
+            cls = ConversionFailedError if status >= 500 else OfficeProtocolError
+            if self._legacy and cls is OfficeProtocolError:
+                try:
+                    code = _json_object(_read(response, _MAX_JSON)).get("error")
+                except (OfficeClientError, OSError, http.client.HTTPException):
+                    pass
+                else:
+                    if code == "conversion_failed":
+                        cls = ConversionFailedError
         return cls(message)
 
     def _retry_busy(self, response):
@@ -203,11 +214,12 @@ class _Client:
             return False
         return code in ("busy", "not_ready")
 
-    def _request(self, method, path, deadline, data=None, dst=None):
+    def _request(self, method, path, deadline=None, data=None, dst=None):
         url = f"{self.endpoint}/{path}"
         retries = self.max_retries if method == "POST" else 0
         for attempt in range(retries + 1):
-            remaining = _remaining(deadline)
+            attempt_deadline = time.monotonic() + self.timeout if deadline is None else deadline
+            remaining = _remaining(attempt_deadline)
             headers = self._headers()
             if method == "POST" and not self._legacy:
                 headers["Content-Type"] = "application/octet-stream"
@@ -215,11 +227,12 @@ class _Client:
             try:
                 with wgnet.http.request(
                     method, url, headers, data, timeout=remaining, stream=True,
-                    context=self._context, follow_redirects=False, strict=True, deadline=deadline,
+                    context=self._context, follow_redirects=False, strict=not self._legacy,
+                    deadline=attempt_deadline,
                 ) as response:
                     if response.status == 200:
                         result = self._success(response, dst)
-                        _remaining(deadline)
+                        _remaining(attempt_deadline)
                         return result
                     error = self._map_error(response)
                     if response.status != 503 or attempt == retries or not self._retry_busy(response):
@@ -236,12 +249,13 @@ class _Client:
                 raise OfficeProtocolError("Office HTTP 传输失败") from None
 
             delay = self.retry_interval if self._legacy else 2 ** min(attempt, 3)
-            if delay >= _remaining(deadline):
+            if deadline is not None and delay >= _remaining(deadline):
                 raise error
             time.sleep(delay)
 
     def health(self) -> dict:
-        return self._request("GET", "health", time.monotonic() + self.timeout)
+        deadline = None if self._legacy else time.monotonic() + self.timeout
+        return self._request("GET", "health", deadline)
 
     def _success(self, response, dst):
         if dst is None:
@@ -297,7 +311,7 @@ class OfficeClient(_Client):
 
 
 class WordPdfClient(_Client):
-    """旧 Word PDF 客户端，保留构造参数、鉴权头、请求格式及返回类型。"""
+    """旧 Word PDF 客户端，timeout 是单次请求上限，重试各自取得完整预算。"""
 
     def __init__(self, endpoint, token=None, timeout=180.0, max_retries=3, retry_interval=2.0, *, ca_file=None):
         super().__init__(endpoint, token, timeout, max_retries, ca_file, legacy=True)
@@ -306,6 +320,5 @@ class WordPdfClient(_Client):
     def convert(self, docx_bytes: bytes, update_fields: bool = True) -> ConvertResult:
         query = "1" if update_fields else "0"
         return self._request(
-            "POST", f"convert?update_fields={query}", time.monotonic() + self.timeout,
-            docx_bytes, "pdf",
+            "POST", f"convert?update_fields={query}", data=docx_bytes, dst="pdf",
         )

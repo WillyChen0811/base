@@ -400,3 +400,96 @@ func TestNonV1PathForbidden(t *testing.T) {
 	default:
 	}
 }
+
+type syncBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
+func TestNoModelNonGetLogged(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		io.WriteString(w, `{"text":"ok"}`)
+	}))
+	defer up.Close()
+
+	cfg := &Config{Listen: "127.0.0.1:1", Upstream: up.URL, DefaultPriority: 5,
+		DefaultModel: ModelRule{MaxConcurrent: 8}, MaxTotal: 16}
+	var logs syncBuf
+	g, err := New(cfg, "", &logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	ts := httptest.NewServer(g.Handler())
+	defer ts.Close()
+
+	// GET 和 HEAD 不记日志
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req, _ := http.NewRequest(method, ts.URL+"/v1/models", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%s /v1/models: %v %v", method, resp, err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if got := strings.TrimSpace(logs.String()); got != "" {
+		t.Fatalf("GET/HEAD 不该写日志，实际: %q", got)
+	}
+
+	// 不带 JSON model 字段的 POST（如 multipart 音频转写）记一行日志，model=-，wait=0.0s，不记正文和路径
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/audio/transcriptions", strings.NewReader("SECRET-AUDIO-BODY"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	req.Header.Set("X-Xxyi-Client", "asr test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("POST transcribe: %v %v", resp, err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+
+	// 不带 X-Xxyi-Client 时 client=-
+	req2, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/audio/transcriptions", strings.NewReader("ANOTHER-SECRET"))
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil || resp2.StatusCode != 200 {
+		t.Fatalf("POST transcribe 2: %v %v", resp2, err)
+	}
+	io.Copy(io.Discard, resp2.Body)
+	resp2.Body.Close()
+
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("期望 2 行日志，实际 %d 行: %q", len(lines), logs.String())
+	}
+	for i, want := range []string{
+		"model=- prio=0 client=asr_test wait=0.0s run=",
+		"model=- prio=0 client=- wait=0.0s run=",
+	} {
+		if !strings.Contains(lines[i], want) || !strings.HasSuffix(lines[i], " status=200") {
+			t.Fatalf("第 %d 行格式不符: %q", i+1, lines[i])
+		}
+		for _, forbid := range []string{"SECRET-AUDIO-BODY", "ANOTHER-SECRET", "/v1/audio/transcriptions"} {
+			if strings.Contains(lines[i], forbid) {
+				t.Fatalf("日志不应包含 %q: %q", forbid, lines[i])
+			}
+		}
+	}
+}

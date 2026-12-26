@@ -144,8 +144,13 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	uses := r.Method != http.MethodGet && r.Method != http.MethodHead
 	if model == "" {
 		if uses {
+			t0 := time.Now()
+			client := r.Header.Get("X-Xxyi-Client")
 			g.awake.begin()
-			defer g.awake.end()
+			defer func() {
+				g.awake.end()
+				g.logReq("-", 0, client, 0, time.Since(t0), sw.status)
+			}()
 		}
 		g.proxy.ServeHTTP(sw, r)
 		return

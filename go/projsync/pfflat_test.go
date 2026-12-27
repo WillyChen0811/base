@@ -17,6 +17,7 @@ const (
 )
 
 func TestPFFlat_ValidateUnit(t *testing.T) {
+	t.Parallel()
 	u := PFUnitRecord{Code: flatCode, Rel: flatRel, State: PFUnitSyncing,
 		LinkPath: "/Users/u/Desktop/Projects/" + flatRel, SyncPath: "/Users/u/XXYI-sync/" + flatRel, StartedAt: time.Now()}
 	if err := PFValidateUnit(u); err != nil {
@@ -25,6 +26,7 @@ func TestPFFlat_ValidateUnit(t *testing.T) {
 }
 
 func TestPFFlat_DiscoverFindsFirstLayerUnit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, d := range []string{flatRel, "2026/260403J1012-年份下", "杂项"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
@@ -45,6 +47,7 @@ func TestPFFlat_DiscoverFindsFirstLayerUnit(t *testing.T) {
 }
 
 func TestPFFlat_RemoteApplyUnitMkdirFirstLayer(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	u := PFRemoteUnit{Code: flatCode, Rel: flatRel}
@@ -67,6 +70,7 @@ const (
 )
 
 func TestPFGroup_ValidateUnit(t *testing.T) {
+	t.Parallel()
 	u := PFUnitRecord{Code: grpCode, Rel: grpRel, State: PFUnitSyncing,
 		LinkPath: "/Users/u/Desktop/Projects/" + grpRel, SyncPath: "/Users/u/XXYI-sync/" + grpRel, StartedAt: time.Now()}
 	if err := PFValidateUnit(u); err != nil {
@@ -75,6 +79,7 @@ func TestPFGroup_ValidateUnit(t *testing.T) {
 }
 
 func TestPFGroup_MoveStartStopRoundTrip(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(grpRel)
 	want := e.want(t, p)
@@ -102,6 +107,7 @@ func TestPFGroup_MoveStartStopRoundTrip(t *testing.T) {
 }
 
 func TestPFGroup_DiscoverAndRemoteApply(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(grpRel)), 0o755); err != nil {
 		t.Fatal(err)

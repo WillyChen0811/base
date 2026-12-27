@@ -319,6 +319,7 @@ func pfTrWaitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 // ── 基本传输 ────────────────────────────────────────────
 
 func TestPFTransferUploadDownload(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 
 	data := pfTrData(1, 3<<20+12345)
@@ -360,6 +361,7 @@ func TestPFTransferUploadDownload(t *testing.T) {
 }
 
 func TestPFTransferEmptyAndSmall(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	for i, data := range [][]byte{{}, []byte("x"), pfTrData(5, pfTrBlock), pfTrData(6, pfTrBlock+1)} {
 		src := e.file("src/f"+string(rune('a'+i)), data)
@@ -372,6 +374,7 @@ func TestPFTransferEmptyAndSmall(t *testing.T) {
 }
 
 func TestPFTransferReuse(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(3, 2<<20+5)
 	a := e.file("src/a.bin", data)
@@ -407,6 +410,7 @@ func TestPFTransferReuse(t *testing.T) {
 }
 
 func TestPFTransferSameContentQueuedOnce(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(4, 3<<20)
 	a := e.file("src/a.bin", data)
@@ -430,6 +434,7 @@ func TestPFTransferSameContentQueuedOnce(t *testing.T) {
 }
 
 func TestPFTransferJobValidation(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	good := pfTrData(7, 10)
 	cases := map[string]PFTransferJob{
@@ -453,6 +458,7 @@ func TestPFTransferJobValidation(t *testing.T) {
 }
 
 func TestPFTransferSourceMissing(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(8, 100)
 	_, err := e.m.Transfer(e.ctx, pfTrUp(filepath.Join(e.dir, "nope"), data, 0))
@@ -469,6 +475,7 @@ func TestPFTransferSourceMissing(t *testing.T) {
 
 // 在第 N 字节掐断连接，续传后实际重传的字节数小于 1 块（8MB 块）。
 func TestPFTransferResumeAfterCut(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, func(c *PFTransferConfig) { c.BlockSize = PFTransferDefaultBlock; c.IOChunk = 0 })
 	const block = PFTransferDefaultBlock
 	data := pfTrData(10, 40<<20+4321)
@@ -518,6 +525,7 @@ func TestPFTransferResumeAfterCut(t *testing.T) {
 
 // 取消后再提交 = 续传（下载方向，part 在本机）。
 func TestPFTransferDownloadResume(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(11, 5<<20+99)
 	rsrc := e.file("rsrc/v.bin", data)
@@ -550,6 +558,7 @@ func TestPFTransferDownloadResume(t *testing.T) {
 
 // 末块（最后一个已确认的块）被篡改：退一块后续传，结果正确。
 func TestPFTransferTamperLastBlock(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(12, 6<<20+500)
 	src := e.file("src/t.bin", data)
@@ -590,6 +599,7 @@ func TestPFTransferTamperLastBlock(t *testing.T) {
 
 // 更早的块被篡改，末块检查发现不了：整体核验不符，丢掉重来一轮，最终正确。
 func TestPFTransferTamperEarlierBlock(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(13, 6<<20)
 	src := e.file("src/t.bin", data)
@@ -621,6 +631,7 @@ func TestPFTransferTamperEarlierBlock(t *testing.T) {
 
 // 源在传输中被改：核验失败、丢弃；连续两次则报错，不产出任何结果。
 func TestPFTransferSourceChanged(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(14, 5<<20)
 	src := e.file("src/s.bin", data)
@@ -673,6 +684,7 @@ func TestPFTransferSourceChanged(t *testing.T) {
 
 // 源在传输中变短：同样按核验不符处理，不产出结果。
 func TestPFTransferSourceShrank(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(15, 4<<20)
 	src := e.file("src/s.bin", data)
@@ -689,6 +701,7 @@ func TestPFTransferSourceShrank(t *testing.T) {
 
 // 目标端核验自己出通信错误：保留 part，原样报给调用方；下次直接核验，不重传。
 func TestPFTransferVerifyCommError(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(16, 3<<20)
 	src := e.file("src/v.bin", data)
@@ -723,6 +736,7 @@ func TestPFTransferVerifyCommError(t *testing.T) {
 
 // 低优先级大文件传输中，插入高优先级小文件：大文件让出，小文件先完成，大文件随后从断点续传完成。
 func TestPFTransferPreempt(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	big := pfTrData(20, 6<<20)
 	small := pfTrData(21, 100<<10)
@@ -791,6 +805,7 @@ func TestPFTransferPreempt(t *testing.T) {
 
 // 排队顺序：优先级，再预计时间从小到大，再路径。
 func TestPFTransferOrdering(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	blk := pfTrData(30, 3<<20)
 	bjob := pfTrUp(e.file("src/blocker", blk), blk, PFPrioUser)
@@ -834,6 +849,7 @@ func TestPFTransferOrdering(t *testing.T) {
 }
 
 func TestPFTransferCancelPending(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	a := pfTrData(40, 2<<20)
 	b := pfTrData(41, 2<<20)
@@ -857,6 +873,7 @@ func TestPFTransferCancelPending(t *testing.T) {
 
 // 同时提交 20 个小文件和 3 个大文件：并发不超过上限。
 func TestPFTransferConcurrencyLimits(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	classes := map[string]string{}
 	var hs []*PFTransferHandle
@@ -901,6 +918,7 @@ func TestPFTransferConcurrencyLimits(t *testing.T) {
 
 // 上传和下载方向各传一个大文件可以同时进行（各 1 个）。
 func TestPFTransferDirectionsIndependent(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	up := pfTrData(50, 3<<20)
 	down := pfTrData(51, 3<<20)
@@ -924,6 +942,7 @@ func TestPFTransferDirectionsIndependent(t *testing.T) {
 // ── 限速 ────────────────────────────────────────────────
 
 func TestPFTransferRateLimit(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	e.m.SetLimit(PFUpload, 1<<20) // 1MB/s
 	data := pfTrData(60, 5<<20)
@@ -950,6 +969,7 @@ func TestPFTransferRateLimit(t *testing.T) {
 
 // 运行中改限速（改成不限）立即生效。
 func TestPFTransferRateLimitChangedWhileRunning(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	e.m.SetLimit(PFUpload, 1<<20)
 	data := pfTrData(61, 6<<20)
@@ -971,6 +991,7 @@ func TestPFTransferRateLimitChangedWhileRunning(t *testing.T) {
 // ── 测速与预计时间 ──────────────────────────────────────
 
 func TestPFSpeedEstimate(t *testing.T) {
+	t.Parallel()
 	s := NewPFSpeed(PFSpeedDefaultGood)
 	if bps, ok := s.Rate(PFUpload); ok || bps != PFSpeedDefaultGood {
 		t.Errorf("无测量值应给缺省: %v %v", bps, ok)
@@ -1013,6 +1034,7 @@ func TestPFSpeedEstimate(t *testing.T) {
 }
 
 func TestPFTransferMeasuresSpeedAndReset(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, func(c *PFTransferConfig) { c.DefaultBps = PFSpeedDefaultGood })
 	data := pfTrData(70, 3<<20)
 	if _, err := e.m.Transfer(e.ctx, pfTrUp(e.file("src/m", data), data, 0)); err != nil {
@@ -1040,6 +1062,7 @@ func TestPFTransferMeasuresSpeedAndReset(t *testing.T) {
 }
 
 func TestPFTransferConfirmedBytesAndEstimate(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, func(c *PFTransferConfig) { c.DefaultBps = 1 << 20 })
 	data := pfTrData(72, 6<<20)
 	job := pfTrUp(e.file("src/c", data), data, 0)
@@ -1073,6 +1096,7 @@ func TestPFTransferConfirmedBytesAndEstimate(t *testing.T) {
 // ── 清理 ────────────────────────────────────────────────
 
 func TestPFCleanStaging(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	fs := PFLocalFS{}
 	now := time.Now()
@@ -1123,6 +1147,7 @@ func TestPFCleanStaging(t *testing.T) {
 
 // 复用 part 算一次引用：meta 的时间被刷新，清理按它算。
 func TestPFTransferReuseRefreshesReference(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(80, 2<<20)
 	job := pfTrUp(e.file("src/x", data), data, 0)

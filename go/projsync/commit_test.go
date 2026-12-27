@@ -11,17 +11,8 @@ import (
 	"testing"
 )
 
-// isolateGitConfig 把 HOME / XDG_CONFIG_HOME 指到临时目录，隔离用户自己的 git 配置（cleanEnv 会清 GIT_*，所以不用 GIT_CONFIG_GLOBAL）。
-func isolateGitConfig(t *testing.T) {
-	t.Helper()
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, "xdg"))
-}
-
 func commitRepo(t *testing.T) (dir, head string) {
 	t.Helper()
-	isolateGitConfig(t)
 	dir = newRepo(t)
 	commitFile(t, dir, ".gitignore", "*.log\nbuild/\n")
 	return dir, rev(t, dir, "HEAD")
@@ -51,6 +42,7 @@ func basePlan(dir, head string) CommitPlan {
 }
 
 func TestAutoCommitSuccess(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "README.md"), "changed\n")
 	write(t, filepath.Join(dir, "new.txt"), "new\n")
@@ -83,6 +75,7 @@ func TestAutoCommitSuccess(t *testing.T) {
 }
 
 func TestAutoCommitJudgeAndForce(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "a.txt"), "a\n")
 	before := snapshot(t, dir)
@@ -102,6 +95,7 @@ func TestAutoCommitJudgeAndForce(t *testing.T) {
 }
 
 func TestAutoCommitNothing(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "x.log"), "ignored only\n")
 	_, err := AutoCommit(context.Background(), basePlan(dir, head), finishedJudge(nil))
@@ -111,6 +105,7 @@ func TestAutoCommitNothing(t *testing.T) {
 }
 
 func TestAutoCommitRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("HEAD 不符", func(t *testing.T) {
 		dir, head := commitRepo(t)
@@ -189,6 +184,7 @@ func TestAutoCommitRefusals(t *testing.T) {
 }
 
 func TestAutoCommitHookRejects(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
@@ -209,6 +205,7 @@ func TestAutoCommitHookRejects(t *testing.T) {
 }
 
 func TestAutoCommitNoIdentity(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	ag(t, dir, "config", "--unset", "user.name")
 	ag(t, dir, "config", "--unset", "user.email")
@@ -222,6 +219,7 @@ func TestAutoCommitNoIdentity(t *testing.T) {
 }
 
 func TestAutoCommitLinkedWorktree(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	ag(t, dir, "worktree", "add", "-q", "-b", "feat", wt)
@@ -246,6 +244,7 @@ func TestAutoCommitLinkedWorktree(t *testing.T) {
 }
 
 func TestDefaultCommitMessage(t *testing.T) {
+	t.Parallel()
 	if m := defaultCommitMessage([]string{"a", "b"}); m != "XXYI 自动提交：a、b" {
 		t.Fatal(m)
 	}
@@ -287,6 +286,7 @@ func (r *commitRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byt
 }
 
 func TestRemoteAutoCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, head := commitRepo(t)
 	req := func(c CommitPlan) ApplyRequest {
@@ -342,6 +342,7 @@ func TestRemoteAutoCommit(t *testing.T) {
 }
 
 func TestRemoteAutoCommitRequestValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, head := commitRepo(t)
 	good := CommitPlan{Worktree: dir, Branch: "main", ExpectHead: head}
@@ -361,6 +362,7 @@ func TestRemoteAutoCommitRequestValidation(t *testing.T) {
 }
 
 func TestClassifyRefsBySentinel(t *testing.T) {
+	t.Parallel()
 	if classifyApplyErr(fmt.Errorf("随便改的措辞：%w", ErrRefsChanged)) != ErrKindRefs {
 		t.Fatal("哨兵错误应分类为 refs_changed")
 	}
@@ -370,6 +372,7 @@ func TestClassifyRefsBySentinel(t *testing.T) {
 }
 
 func TestRemoteApplyResponseValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oid := strings.Repeat("c", 40)
 	commitReq := ApplyRequest{Repo: "/r", Kind: RequestAutoCommit, Commit: &CommitPlan{Worktree: "/r", Branch: "main", ExpectHead: oid}}
@@ -405,6 +408,7 @@ func TestRemoteApplyResponseValidation(t *testing.T) {
 }
 
 func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "post-commit")
 	write(t, hook, "#!/bin/sh\ngit checkout -q -b other\n")
@@ -420,6 +424,7 @@ func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
 }
 
 func TestCommitFailedOutputTruncatedNote(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
 	// 输出远超上限

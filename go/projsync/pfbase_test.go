@@ -114,6 +114,7 @@ func pfReadFile(t *testing.T, p string) []byte {
 // ---------- 正常路径 ----------
 
 func TestPFBase_RoundTrip(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	if b.Gen() != 1 || b.Len() != 0 {
 		t.Fatalf("新 base 应是 gen=1、空，实际 gen=%d len=%d", b.Gen(), b.Len())
@@ -184,6 +185,7 @@ func TestPFBase_RoundTrip(t *testing.T) {
 }
 
 func TestPFBase_SnapshotFormat(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	b.Set("a/b.docx", pfTE(1))
 	b.Set("a", pfTDir())
@@ -254,6 +256,7 @@ func TestPFBase_SnapshotFormat(t *testing.T) {
 }
 
 func TestPFBase_Views(t *testing.T) {
+	t.Parallel()
 	_, b := pfNewBase(t)
 	var v PFBaseView = b
 	for _, p := range []string{"b/2", "a/1", "b/10", "a"} {
@@ -332,6 +335,7 @@ func TestPFBase_Views(t *testing.T) {
 }
 
 func TestPFBase_NoOpWritesNothing(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	if err := b.Set("a", pfTE(1)); err != nil {
 		t.Fatal(err)
@@ -365,6 +369,7 @@ func TestPFBase_NoOpWritesNothing(t *testing.T) {
 // ---------- 拒绝非法输入 ----------
 
 func TestPFBase_RejectsBadInput(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	good := pfTE(1)
 	if err := b.Set("ok", good); err != nil {
@@ -443,6 +448,7 @@ func TestPFBase_RejectsBadInput(t *testing.T) {
 // ---------- 无 base ----------
 
 func TestPFBase_Missing(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	r, err := PFBaseLoad(meta, pfTU)
 	if err != nil {
@@ -480,6 +486,7 @@ func TestPFBase_Missing(t *testing.T) {
 }
 
 func TestPFBase_CreateExistsAndOrphanJournal(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	b.Set("a", pfTE(1))
 	if _, err := PFBaseCreate(meta, pfTU, pfTMeta()); !errors.Is(err, ErrPFBaseExists) {
@@ -507,6 +514,7 @@ func TestPFBase_CreateExistsAndOrphanJournal(t *testing.T) {
 }
 
 func TestPFBase_ReadErrorIsNotCorruption(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	// 快照路径是目录：读不了，返回 error，什么都不移
 	if err := os.MkdirAll(pfSnapP(meta), 0o700); err != nil {
@@ -522,6 +530,7 @@ func TestPFBase_ReadErrorIsNotCorruption(t *testing.T) {
 }
 
 func TestPFBase_StaleTmpRemoved(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	b.Set("a", pfTE(1))
 	tmp := filepath.Join(meta, "base", pfTU+".json.tmp-12345")
@@ -535,6 +544,7 @@ func TestPFBase_StaleTmpRemoved(t *testing.T) {
 // ---------- 日志尾行 ----------
 
 func TestPFBase_TornJournalTail(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		tail string
@@ -633,6 +643,7 @@ func pfCraftSnapshot(t *testing.T, meta string, mutate func(*pfSnapBody)) {
 }
 
 func TestPFBase_Corrupt(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(t *testing.T, meta string, snap, journal []byte)
@@ -786,6 +797,7 @@ func TestPFBase_Corrupt(t *testing.T) {
 }
 
 func TestPFBase_CorruptKeepsSnapshotWhenJournalOnlyIsBad(t *testing.T) {
+	t.Parallel()
 	// 快照好、日志中间坏：日志和快照一起移走（日志不能单独留着，否则会和以后的新快照错配）
 	meta, snap, journal := pfCorruptSetup(t)
 	os.WriteFile(pfJournalP(meta), append([]byte("garbage\n"), journal...), 0o600)
@@ -805,6 +817,7 @@ func TestPFBase_CorruptKeepsSnapshotWhenJournalOnlyIsBad(t *testing.T) {
 }
 
 func TestPFBase_QuarantineNameCollision(t *testing.T) {
+	t.Parallel()
 	// 同一时刻两次损坏：第二次不覆盖第一次
 	fixed := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
 	env := pfBaseEnv{now: func() time.Time { return fixed }}
@@ -836,6 +849,7 @@ func TestPFBase_QuarantineNameCollision(t *testing.T) {
 // ---------- 台账 ----------
 
 func TestPFBase_Ledger(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	hash := strings.Repeat("a", 64) + strings.Repeat("b", 64)
 	ref, err := b.SaveLedgerExport(hash, []byte(`{"versions":[]}`))
@@ -887,6 +901,7 @@ func TestPFBase_Ledger(t *testing.T) {
 }
 
 func TestPFBase_Reset(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	b.Set("a", pfTE(1))
 	b.Compact()
@@ -913,6 +928,7 @@ func TestPFBase_Reset(t *testing.T) {
 // ---------- 出错状态 ----------
 
 func TestPFBase_BrokenAfterAppendFailure(t *testing.T) {
+	t.Parallel()
 	meta, b := pfNewBase(t)
 	b.Set("a", pfTE(1))
 	c := &pfCrashHook{at: 1} // append:written 之后失败（fsync 没做）
@@ -993,6 +1009,7 @@ func pfNoTmp(t *testing.T, meta string) {
 
 // 压实的每两步之间崩溃：已 fsync 的条目一条不丢；之后还能继续写、再压实、再加载。
 func TestPFBase_CrashDuringCompact(t *testing.T) {
+	t.Parallel()
 	for _, rounds := range []int{0, 1} { // 0：第一次压实（gen 1→2）；1：之前已压实过一次，日志里是第 2 代的行
 		t.Run(fmt.Sprintf("此前压实%d次", rounds), func(t *testing.T) {
 			pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
@@ -1049,6 +1066,7 @@ func TestPFBase_CrashDuringCompact(t *testing.T) {
 
 // 追加日志的每两步之间崩溃：之前已 fsync 的不丢；本条要么完整在、要么完全不在，不会出现半条。
 func TestPFBase_CrashDuringAppend(t *testing.T) {
+	t.Parallel()
 	for _, fresh := range []bool{false, true} { // fresh：日志文件还不存在（新建）
 		t.Run(fmt.Sprintf("日志文件新建=%v", fresh), func(t *testing.T) {
 			pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
@@ -1096,6 +1114,7 @@ func TestPFBase_CrashDuringAppend(t *testing.T) {
 
 // 新建 base 的每两步之间崩溃：重新加载要么「无 base」、要么是个空 base，绝不是损坏。
 func TestPFBase_CrashDuringCreate(t *testing.T) {
+	t.Parallel()
 	pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
 		meta := t.TempDir()
 		_, err := pfBaseCreate(meta, pfTU, pfTMeta(), pfBaseEnv{hook: c.fn})
@@ -1139,6 +1158,7 @@ func TestPFBase_CrashDuringCreate(t *testing.T) {
 
 // Reset 的每两步之间崩溃：要么还是旧内容、要么是空；旧一代的日志行不会复活。
 func TestPFBase_CrashDuringReset(t *testing.T) {
+	t.Parallel()
 	pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
 		meta, b := pfNewBase(t)
 		old := map[string]PFBaseEntry{}
@@ -1179,6 +1199,7 @@ func TestPFBase_CrashDuringReset(t *testing.T) {
 
 // 加载时丢尾行的每两步之间崩溃：再加载一次得到同样的结果。
 func TestPFBase_CrashDuringTailRepair(t *testing.T) {
+	t.Parallel()
 	pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
 		meta, b := pfNewBase(t)
 		b.Set("a", pfTE(1))
@@ -1209,6 +1230,7 @@ func TestPFBase_CrashDuringTailRepair(t *testing.T) {
 
 // 把损坏文件移进 坏/ 的每两步之间崩溃：再加载一次，剩下的也会被移走，原始字节一个不少。
 func TestPFBase_CrashDuringQuarantine(t *testing.T) {
+	t.Parallel()
 	pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
 		meta, b := pfNewBase(t)
 		b.Set("a", pfTE(1))
@@ -1254,6 +1276,7 @@ func TestPFBase_CrashDuringQuarantine(t *testing.T) {
 
 // 追加时撕裂（write 只写了一半）之后再压实：中途崩溃也不丢已确认的条目。
 func TestPFBase_CrashCompactAfterTornTail(t *testing.T) {
+	t.Parallel()
 	pfForEachCrash(t, func(t *testing.T, c *pfCrashHook, baseline []string) {
 		meta, b := pfNewBase(t)
 		b.Set("a", pfTE(1))
@@ -1282,6 +1305,7 @@ func TestPFBase_CrashCompactAfterTornTail(t *testing.T) {
 // ---------- 并发（同进程内读写） ----------
 
 func TestPFBase_ConcurrentReadersDuringWrites(t *testing.T) {
+	t.Parallel()
 	_, b := pfNewBase(t)
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -1322,6 +1346,7 @@ func TestPFBase_ConcurrentReadersDuringWrites(t *testing.T) {
 
 // 5 万条的耗时只打印不断言：用 -v 才能看到 t.Logf 输出。
 func TestPFBase_Scale50k(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("规模测试，-short 跳过")
 	}

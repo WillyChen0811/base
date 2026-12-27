@@ -93,6 +93,7 @@ func pfWalkFiles(t *testing.T, root string) []string {
 
 // 四种处置各一次 + 空目录进回收区。
 func TestPFMergePlanAndRunFourActions(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	// 来源：new.txt(→move)、same.txt(→same)、diff.txt(→rename)、sub/deep.txt(→move，sub 会空)
 	f.put(f.work, "src/new.txt", "全新内容")
@@ -185,6 +186,7 @@ func TestPFMergePlanAndRunFourActions(t *testing.T) {
 
 // same-size + 不同 MD5 → rename；rename 撞名 → -2。
 func TestPFMergeRenameCollisionSuffix(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/a.docx", "来源AAA")        // 250? no, short. 目标已有同 rel 不同内容
 	f.put(f.work, "dst/a.docx", "目标BBB")        // 同长度不同内容 → 本条 rename
@@ -205,6 +207,7 @@ func TestPFMergeRenameCollisionSuffix(t *testing.T) {
 
 // 改名后单段超 255 字节 → ask（留在原处）。
 func TestPFMergeTooLongAsk(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	long := strings.Repeat("x", 250) + ".docx" // 原名就 255 字节，加合并标记必超
 	f.put(f.work, "src/"+long, "来源AAA")
@@ -236,6 +239,7 @@ func TestPFMergeTooLongAsk(t *testing.T) {
 
 // Office 锁：自身是 ~$ 锁、以及有保护它的兄弟锁 → 都 ask。
 func TestPFMergeOfficeLockAsk(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	// 目标目录本身要存在（合并进的是已配置的目录）；这里只关心 src 的锁判断
 	if err := os.MkdirAll(filepath.Join(f.work, "dst"), 0o755); err != nil {
@@ -265,6 +269,7 @@ func TestPFMergeOfficeLockAsk(t *testing.T) {
 
 // 计划之后文件有变动 → run 拒绝、退回新计划、不动任何文件。
 func TestPFMergeFingerprintChangedReject(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/a.txt", "A")
 	f.put(f.work, "dst/b.txt", "B")
@@ -300,6 +305,7 @@ func TestPFMergeFingerprintChangedReject(t *testing.T) {
 
 // 来源是已登记的同步单元 → 直接拒绝。
 func TestPFMergeSourceIsRegisteredUnit(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	// 把 src 登记成一个 syncing 单元（路径要合法以过校验）
 	code := "260403J0812"
@@ -318,6 +324,7 @@ func TestPFMergeSourceIsRegisteredUnit(t *testing.T) {
 // 目标是已登记的同步单元（工作目录下是指向同步目录的链接）→ 按计划解析到同步目录里算，
 // 执行期间拿住单元锁：占着锁时 run 会等，松锁后才继续。
 func TestPFMergeTargetSyncedUnitHoldsLock(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	code := "260403J0812"
 	rel := "2026/" + code + "-目标"
@@ -394,6 +401,7 @@ func TestPFMergeTargetSyncedUnitHoldsLock(t *testing.T) {
 
 // 注入「目标凭空出现」的竞态：那一条失败、其余照常，绝不覆盖。
 func TestPFMergeRaceNoOverwrite(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	// dst 目录先建好（凭空出现的是文件，不是目录）
 	if err := os.MkdirAll(filepath.Join(f.work, "dst"), 0o755); err != nil {
@@ -488,6 +496,7 @@ func pfMergeRecycledPaths(t *testing.T, f *pfMergeFix) []string {
 // 等锁期间来源被改成别的内容（大小不变、mtime 还原）：拿到锁后必须基于新状态重做计划，
 // 来源这份新内容绝不能被当成重复件回收（要么拒绝、要么按新计划当不同内容保留）。
 func TestPFMergeLockedReplanAfterWait(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	cfg, sc, code, rel := pfMergeSyncedTarget(t, f, "一样的内容")
 	src := f.put(f.work, "src-copy/a.txt", "一样的内容") // 同内容 → 计划是 same
@@ -552,6 +561,7 @@ func TestPFMergeLockedReplanAfterWait(t *testing.T) {
 
 // same 回收前再核对：计划之后（指纹通过之后）来源或目标变了，这一条不做、留在原处、列为要你定。
 func TestPFMergeSameVerifyBeforeRecycle(t *testing.T) {
+	t.Parallel()
 	type tc struct {
 		name string
 		hook func(f *pfMergeFix)
@@ -628,6 +638,7 @@ func TestPFMergeSameVerifyBeforeRecycle(t *testing.T) {
 
 // 回收后核对：放进回收区的内容与核对过的不一样（核对和回收之间来源被改）→ 不覆盖地挪回原处，不留在回收区。
 func TestPFMergeSamePostCheckPutsBack(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/a.txt", "一样的内容")
 	f.put(f.work, "dst/a.txt", "一样的内容")
@@ -664,6 +675,7 @@ func TestPFMergeSamePostCheckPutsBack(t *testing.T) {
 // 回收后核对不符、原位又被占了：转存到回收区根下的 _不自动清理（到期清理碰不到），记账、报告；
 // 连转存都做不到：明确报告东西仍在回收区。
 func TestPFMergeSamePostCheckKeepsWhenCannotPutBack(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, blockKeep bool) (*pfMergeFix, PFMergeRunResult) {
 		f := pfMergeSetup(t)
 		f.put(f.work, "src/a.txt", "一样的内容")
@@ -750,6 +762,7 @@ func TestPFMergeSamePostCheckKeepsWhenCannotPutBack(t *testing.T) {
 // 目标树里的中间目录是链接（指向另一个项目）：对完整路径 stat 会穿过去判成 move，文件就进了别的项目。
 // 现在这一条 ask，别的项目一个字不动。
 func TestPFMergeTargetIntermediateSymlinkAsk(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/资料/报告.pdf", "来源报告")
 	f.put(f.work, "src/普通.txt", "普通")
@@ -791,6 +804,7 @@ func TestPFMergeTargetIntermediateSymlinkAsk(t *testing.T) {
 
 // 执行时现查：计划时目录是真实的，计划之后（挪这一条之前）目标里的目录被换成链接 → 这一条 ask，不穿过去。
 func TestPFMergeRunRecheckChainAtMoveTime(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/资料/报告.pdf", "来源报告")
 	f.put(f.work, "dst/资料/已有.txt", "目标已有")
@@ -827,6 +841,7 @@ func TestPFMergeRunRecheckChainAtMoveTime(t *testing.T) {
 
 // 来源、目标路径在工作目录下的上级目录是链接：整个合并不做。
 func TestPFMergeRootAncestorSymlinkRejected(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "real-year/260403J0001-来源/a.txt", "A")
 	f.put(f.work, "real-year/260403J0001-目标/b.txt", "B")
@@ -851,6 +866,7 @@ func TestPFMergeRootAncestorSymlinkRejected(t *testing.T) {
 // 目标根是链接：没登记的链接（指向别的项目）一律拒绝；登记了但链接指向的不是登记的同步位置也拒绝；
 // 指向登记位置的才接受。
 func TestPFMergeTargetRootSymlinkOnlyRegisteredSyncPath(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/a.txt", "A")
 	f.put(f.work, "other-project/x.txt", "别的项目")
@@ -907,6 +923,7 @@ func TestPFMergeTargetRootSymlinkOnlyRegisteredSyncPath(t *testing.T) {
 // 计划是 rename（同大小、内容不同）；用户用保留修改时间的方式把来源原地改写成跟目标一样（大小、mtime、inode 都不变）。
 // 以前指纹（size/mtime/ino）不变，run 重做计划变成 same 却照样执行，来源被回收；现在动作/MD5 进了指纹，必须重新确认。
 func TestPFMergeFingerprintCoversActionAndMD5(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	src := f.put(f.work, "src/a.txt", "来源版本AAA")
 	f.put(f.work, "dst/a.txt", "目标版本BBB")
@@ -955,6 +972,7 @@ func TestPFMergeFingerprintCoversActionAndMD5(t *testing.T) {
 
 // 落点变了（rename 的候选名被占，换成 -2）也要重新确认——即使涉及文件的 size/mtime/ino 都没变。
 func TestPFMergeFingerprintCoversDestName(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/sub/a.docx", "来源AAA")
 	f.put(f.work, "dst/sub/a.docx", "目标BBBB")
@@ -982,6 +1000,7 @@ func TestPFMergeFingerprintCoversDestName(t *testing.T) {
 
 // 同一份文件树，连续两次计划的指纹相同（排序稳定、不含随机量）。
 func TestPFMergeFingerprintDeterministic(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	f.put(f.work, "src/a.txt", "一样")
 	f.put(f.work, "src/b.txt", "来源BBB")
@@ -1003,6 +1022,7 @@ func TestPFMergeFingerprintDeterministic(t *testing.T) {
 
 // 读内容前后 stat（含 ctime）不一致：这一条不做（ask），不当成 same 也不当成 rename。
 func TestPFMergeHashStatChangedAsk(t *testing.T) {
+	t.Parallel()
 	for _, side := range []string{"来源", "目标"} {
 		t.Run(side, func(t *testing.T) {
 			f := pfMergeSetup(t)
@@ -1038,6 +1058,7 @@ func TestPFMergeHashStatChangedAsk(t *testing.T) {
 
 // 执行时 same 核对读内容前后 stat 不一致：这一条不做，来源留在原处。
 func TestPFMergeSameVerifyHashStatChangedAsk(t *testing.T) {
+	t.Parallel()
 	f := pfMergeSetup(t)
 	srcP := f.put(f.work, "src/a.txt", "一样的内容")
 	f.put(f.work, "dst/a.txt", "一样的内容")
@@ -1116,6 +1137,7 @@ func pfMergeFindContent(t *testing.T, root, want string) string {
 // 检查空和改名之间有人往目录里写了文件：整个目录改名会带着内容进回收区。放进去后复查发现非空，
 // 不覆盖地挪回原处，文件一个都不丢，不记成已回收。
 func TestPFMergeEmptyDirRaceRestored(t *testing.T) {
+	t.Parallel()
 	f, cfg, plan := pfMergeDirRaceSetup(t)
 	cfg.stepHook = func(stage, arg string) {
 		if stage == "dir:before-place" && strings.HasSuffix(arg, string(filepath.Separator)+"sub") {
@@ -1155,6 +1177,7 @@ func TestPFMergeEmptyDirRaceRestored(t *testing.T) {
 // 非空又挪不回（原位被人建了新的同名目录）：转存到回收区根下的「_不自动清理」，到期清理不会碰；
 // 连转存也做不到：目录仍在回收区，明确报告，内容不丢。
 func TestPFMergeEmptyDirRaceCannotRestore(t *testing.T) {
+	t.Parallel()
 	hookFor := func(f *pfMergeFix, blockKeep bool) func(stage, arg string) {
 		return func(stage, arg string) {
 			if stage == "dir:after-place" && strings.HasSuffix(arg, string(filepath.Separator)+"sub") {
@@ -1215,6 +1238,7 @@ func TestPFMergeEmptyDirRaceCannotRestore(t *testing.T) {
 
 // 复查通过（真的是空的）时照旧进回收区，不影响正常流程。
 func TestPFMergeEmptyDirStillRecycledWhenEmpty(t *testing.T) {
+	t.Parallel()
 	f, cfg, plan := pfMergeDirRaceSetup(t)
 	res, err := PFMergeRun(context.Background(), cfg, "src", "dst", plan.Fingerprint)
 	if err != nil {

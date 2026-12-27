@@ -40,6 +40,7 @@ func qbump(t *testing.T, p string, sec int) {
 }
 
 func TestFingerprintCleanAndStable(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	if fp, dirty := fpOf(t, d); fp != "clean" || dirty {
 		t.Fatalf("got %q %v", fp, dirty)
@@ -53,6 +54,7 @@ func TestFingerprintCleanAndStable(t *testing.T) {
 }
 
 func TestFingerprintChanges(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	f := filepath.Join(d, "README.md")
 	qwrite(t, f, "one")
@@ -92,6 +94,7 @@ func TestFingerprintChanges(t *testing.T) {
 }
 
 func TestFingerprintRename(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	qwrite(t, filepath.Join(d, "a.txt"), "content content content")
 	git(d, "add", ".")
@@ -116,6 +119,7 @@ func TestFingerprintRename(t *testing.T) {
 }
 
 func TestFingerprintOddNames(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	names := []string{"中文 文件.txt", "a b.txt", "x　y.txt", "tail "}
 	for _, n := range names {
@@ -135,6 +139,7 @@ func TestFingerprintOddNames(t *testing.T) {
 }
 
 func TestFingerprintGoneAndSymlink(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	if err := os.Symlink("target1", filepath.Join(d, "ln")); err != nil {
 		t.Fatal(err)
@@ -154,6 +159,7 @@ func TestFingerprintGoneAndSymlink(t *testing.T) {
 }
 
 func TestFingerprintErrors(t *testing.T) {
+	t.Parallel()
 	if _, _, err := WorktreeFingerprint(context.Background(), t.TempDir(), nil); err == nil {
 		t.Fatal("非仓库应返回 error")
 	}
@@ -171,6 +177,7 @@ func TestFingerprintErrors(t *testing.T) {
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
 func TestTrackerObserve(t *testing.T) {
+	t.Parallel()
 	tr, err := LoadQuietTracker(filepath.Join(t.TempDir(), "q.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +214,7 @@ func TestTrackerObserve(t *testing.T) {
 }
 
 func TestTrackerGap(t *testing.T) {
+	t.Parallel()
 	tr, _ := LoadQuietTracker(filepath.Join(t.TempDir(), "q.json"))
 	wt := t.TempDir()
 	tr.Observe(wt, "A", t0)
@@ -230,6 +238,7 @@ func TestTrackerGap(t *testing.T) {
 }
 
 func TestTrackerCanonicalPath(t *testing.T) {
+	t.Parallel()
 	tr, _ := LoadQuietTracker(filepath.Join(t.TempDir(), "q.json"))
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
@@ -243,6 +252,7 @@ func TestTrackerCanonicalPath(t *testing.T) {
 }
 
 func TestTrackerSaveLoad(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "sub", "q.json")
 	tr, err := LoadQuietTracker(p)
@@ -281,6 +291,7 @@ func TestTrackerSaveLoad(t *testing.T) {
 }
 
 func TestTrackerLoadedIgnoresOldSince(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "q.json")
 	wt := t.TempDir()
 	tr, _ := LoadQuietTracker(p)
@@ -303,6 +314,7 @@ func TestTrackerLoadedIgnoresOldSince(t *testing.T) {
 
 // 注入带单调读数的 now（time.Now() 为基准再 Add，Add 保留单调读数），验证进程内 25 分钟返回 25。
 func TestTrackerMonotonicInProcess(t *testing.T) {
+	t.Parallel()
 	tr, _ := LoadQuietTracker(filepath.Join(t.TempDir(), "q.json"))
 	wt := t.TempDir()
 	base := time.Now()
@@ -316,6 +328,7 @@ func TestTrackerMonotonicInProcess(t *testing.T) {
 }
 
 func TestFingerprintHugeFileUnverifiable(t *testing.T) {
+	t.Parallel()
 	d := newQuietRepo(t)
 	f, err := os.Create(filepath.Join(d, "huge.bin"))
 	if err != nil {
@@ -347,6 +360,7 @@ func TestFingerprintHugeFileUnverifiable(t *testing.T) {
 }
 
 func TestTrackerAtomicSave(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "q.json")
 	tr, _ := LoadQuietTracker(p)
@@ -375,6 +389,7 @@ func TestTrackerAtomicSave(t *testing.T) {
 }
 
 func TestTrackerCorrupt(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "q.json")
 	for _, c := range []string{"{not json", "null", ""} {
 		os.WriteFile(p, []byte(c), 0o600)
@@ -385,6 +400,7 @@ func TestTrackerCorrupt(t *testing.T) {
 }
 
 func TestQuietFuncWithDecide(t *testing.T) {
+	t.Parallel()
 	tr, _ := LoadQuietTracker(filepath.Join(t.TempDir(), "q.json"))
 	wt := t.TempDir()
 	fps := map[string]string{wt: "A"}

@@ -38,6 +38,7 @@ func pfrtDone(t *testing.T, r PFRemoteStepResult) {
 var pfrtMt = pfrtOld.UnixNano()
 
 func TestPFRemoteApplyMkdirAndInstallNew(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	sha, size := f.stage("新内容")
@@ -73,6 +74,7 @@ func TestPFRemoteApplyMkdirAndInstallNew(t *testing.T) {
 }
 
 func TestPFRemoteApplyInstallOverAndDelete(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "旧内容")
 	f.put("b.txt", "要删的")
@@ -117,6 +119,7 @@ func TestPFRemoteApplyInstallOverAndDelete(t *testing.T) {
 }
 
 func TestPFRemoteApplyRenameConflictCopy(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("x/old.txt", "旧名")
 	f.put("r.docx", "冲突原名")
@@ -167,6 +170,7 @@ func TestPFRemoteApplyRenameConflictCopy(t *testing.T) {
 // ── unit_mkdir ──────────────────────────────────────────
 
 func TestPFRemoteApplyUnitMkdir(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -205,6 +209,7 @@ func TestPFRemoteApplyUnitMkdir(t *testing.T) {
 // §14.4：键 = 编号+R+流水号的另配单元，同编号在别处已有目录是合法配置，unit_mkdir 照常建；
 // 已存在的另配目录按 rel 配上，步骤照常执行（不按编号拒绝、也不报 Dup 停）。
 func TestPFRemoteApplyUnitKeyR(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -253,6 +258,7 @@ func TestPFRemoteApplyUnitKeyR(t *testing.T) {
 }
 
 func TestPFRemoteApplyUnitMkdirRefusals(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -307,6 +313,7 @@ func listDir(t *testing.T, root string) string {
 // ── 整批拒绝 ────────────────────────────────────────────
 
 func TestPFRemoteApplyRefusedWholeBatch(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -393,6 +400,7 @@ func TestPFRemoteApplyRefusedWholeBatch(t *testing.T) {
 }
 
 func TestPFRemoteApplyLease(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	steps := []PFRemoteStep{{Op: PFRemoteOpMkdir, Path: "新"}}
@@ -424,6 +432,7 @@ func TestPFRemoteApplyLease(t *testing.T) {
 // ── 中途停止 ────────────────────────────────────────────
 
 func TestPFRemoteApplyStopsOnUncertain(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	shaA, sizeA := f.stage("内容甲")
@@ -458,6 +467,7 @@ func TestPFRemoteApplyStopsOnUncertain(t *testing.T) {
 }
 
 func TestPFRemoteApplyStopsOnConfigError(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	// 注入：回收区与根不在同一个文件系统
@@ -481,6 +491,7 @@ func TestPFRemoteApplyStopsOnConfigError(t *testing.T) {
 }
 
 func TestPFRemoteApplyStopOnFail(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	missing := pfrtSHA("暂存区里没有这个")
@@ -505,6 +516,7 @@ func TestPFRemoteApplyStopOnFail(t *testing.T) {
 // ── verify_part ────────────────────────────────────────
 
 func TestPFRemoteVerifyPartAndTargetVerify(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	sha, size := f.stage("要核验的内容")
@@ -559,6 +571,7 @@ func TestPFRemoteVerifyPartAndTargetVerify(t *testing.T) {
 // ── 状态文件、请求文件 ──────────────────────────────────
 
 func TestPFRemoteApplyStatusAndRequests(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -633,6 +646,7 @@ func TestPFRemoteApplyStatusAndRequests(t *testing.T) {
 // ── 清理 ────────────────────────────────────────────────
 
 func TestPFRemoteApplyCleaners(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -691,6 +705,7 @@ func TestPFRemoteApplyCleaners(t *testing.T) {
 
 // ── 扩展点（T10 的 ledger_stage / ledger_install 用） ─────
 
+// 不加 t.Parallel：改全局步骤注册表 pfrExtOps。
 func TestPFRemoteApplyExtensionPoint(t *testing.T) {
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")

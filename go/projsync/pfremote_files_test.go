@@ -15,6 +15,7 @@ import (
 )
 
 func TestPFRemoteRootsFile(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	if _, err := PFRemoteLoadRoots(meta); err == nil || !strings.Contains(err.Error(), "没有部署") {
 		t.Fatalf("没有 roots.json 应报没部署: %v", err)
@@ -63,6 +64,7 @@ func TestPFRemoteRootsFile(t *testing.T) {
 }
 
 func TestPFRemoteLeaseFile(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	if l, err := pfrReadLease(meta); l != nil || err != nil {
 		t.Fatalf("没有租约文件应是 (nil, nil): %v %v", l, err)
@@ -88,6 +90,7 @@ func TestPFRemoteLeaseFile(t *testing.T) {
 }
 
 func TestPFRemoteStatusValidation(t *testing.T) {
+	t.Parallel()
 	ok := PFRemoteStatus{Version: 1, Unit: "260403J1001", RoundAt: "2026-10-27T12:00:00Z",
 		PendingToUbuntu: []PFRemotePending{{Path: "a/b.docx", Size: 1, Sha: pfrtSHA("x"), Reason: PFRemoteReasonQueued}}}
 	if err := ok.Validate(); err != nil {
@@ -159,6 +162,7 @@ func TestPFRemoteStatusValidation(t *testing.T) {
 }
 
 func TestPFRemoteRequestFiles(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	now := time.Date(2026, 10, 27, 4, 0, 0, 0, time.UTC)
 	if g, b, more, err := PFRemoteListRequests(meta, 0); err != nil || len(g) != 0 || g == nil || len(b) != 0 || more {
@@ -235,6 +239,7 @@ func TestPFRemoteRequestFiles(t *testing.T) {
 }
 
 func TestPFRemoteRequestValidation(t *testing.T) {
+	t.Parallel()
 	ok := PFRemoteRequest{Version: 1, Unit: "260403J1001", Paths: []string{"a"}, Priority: "user", Created: "2026-10-27T12:00:00Z"}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)

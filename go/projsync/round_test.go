@@ -18,7 +18,6 @@ type rpair struct{ mac, ubu string }
 
 func newPair(t *testing.T) rpair {
 	t.Helper()
-	isolateGitConfig(t)
 	ubu := newRepo(t)
 	mac := filepath.Join(t.TempDir(), "mac")
 	if out, err := exec.Command("git", "clone", "-q", ubu, mac).CombinedOutput(); err != nil {
@@ -104,6 +103,7 @@ func hasAtt(res RoundResult, kind string) *AttentionItem {
 }
 
 func TestRoundMacAheadFastForwardsUbuntu(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
 	res := RunRound(context.Background(), p.env(&ubuRunner{}))
@@ -125,6 +125,7 @@ func TestRoundMacAheadFastForwardsUbuntu(t *testing.T) {
 }
 
 func TestRoundUbuntuAheadFastForwardsMac(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	c := commitFile(t, p.ubu, "u.txt", "u\n")
 	res := RunRound(context.Background(), p.env(&ubuRunner{}))
@@ -140,6 +141,7 @@ func TestRoundUbuntuAheadFastForwardsMac(t *testing.T) {
 }
 
 func TestRoundAutoMergeBothSides(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	m := commitFile(t, p.mac, "a.txt", "a\n")
 	u := commitFile(t, p.ubu, "b.txt", "b\n")
@@ -170,6 +172,7 @@ func TestRoundAutoMergeBothSides(t *testing.T) {
 }
 
 func TestRoundConflictLeavesBothUntouched(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	m := commitFile(t, p.mac, "README.md", "mac side\n")
 	u := commitFile(t, p.ubu, "README.md", "ubuntu side\n")
@@ -190,6 +193,7 @@ func TestRoundConflictLeavesBothUntouched(t *testing.T) {
 }
 
 func TestRoundCommitsFinishedUbuntuThenSyncs(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "x.txt"), []byte("x\n"), 0o644)
 	res := RunRound(context.Background(), p.env(&ubuRunner{verdict: "finished"}))
@@ -212,6 +216,7 @@ func TestRoundCommitsFinishedUbuntuThenSyncs(t *testing.T) {
 }
 
 func TestRoundCommitsFinishedMacLocal(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.mac, "y.txt"), []byte("y\n"), 0o644)
 	env := p.env(&ubuRunner{})
@@ -226,6 +231,7 @@ func TestRoundCommitsFinishedMacLocal(t *testing.T) {
 }
 
 func TestRoundUncertainDirtySkipsOnlyThatBranch(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "wip.txt"), []byte("wip\n"), 0o644) // verdict unknown
 	c := commitFile(t, p.mac, "m.txt", "m\n")
@@ -255,6 +261,7 @@ func TestRoundUncertainDirtySkipsOnlyThatBranch(t *testing.T) {
 }
 
 func TestRoundHookRejectRecordsAndStopsWrites(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	hook := filepath.Join(p.ubu, ".git", "hooks", "pre-commit")
 	write(t, hook, "#!/bin/sh\necho HOOK-REJECT-MSG >&2\nexit 1\n")
@@ -279,6 +286,7 @@ func TestRoundHookRejectRecordsAndStopsWrites(t *testing.T) {
 }
 
 func TestRoundRemoteCommFailureStopsFurtherWrites(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
 	ag(t, p.mac, "branch", "b1", c)
@@ -313,6 +321,7 @@ func TestRoundRemoteCommFailureStopsFurtherWrites(t *testing.T) {
 }
 
 func TestRoundRemoteFactsFailureIsUncertain(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
 	res := RunRound(context.Background(), p.env(&ubuRunner{factsErr: true}))
@@ -325,6 +334,7 @@ func TestRoundRemoteFactsFailureIsUncertain(t *testing.T) {
 }
 
 func TestRoundOutOfScopeWritesNothing(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	ag(t, p.ubu, "branch", "a=b")
 	commitFile(t, p.mac, "m.txt", "m\n")
@@ -342,6 +352,7 @@ func TestRoundOutOfScopeWritesNothing(t *testing.T) {
 }
 
 func TestRoundForceCommitIgnoresVerdict(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "x.txt"), []byte("x\n"), 0o644)
 	env := p.env(&ubuRunner{}) // verdict unknown
@@ -356,6 +367,7 @@ func TestRoundForceCommitIgnoresVerdict(t *testing.T) {
 }
 
 func TestRoundForceUnknownWorktreeNoted(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	env := p.env(&ubuRunner{})
 	env.Force = []ForceCommit{{Side: SideUbuntu, Worktree: "/nonexistent"}}
@@ -366,6 +378,7 @@ func TestRoundForceUnknownWorktreeNoted(t *testing.T) {
 }
 
 func TestRoundSecondConcurrentRoundIsLocked(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	env1 := p.env(&ubuRunner{})
@@ -401,6 +414,7 @@ func TestRoundSecondConcurrentRoundIsLocked(t *testing.T) {
 }
 
 func TestRoundNowInjected(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	fixed := time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)
 	env := p.env(&ubuRunner{})
@@ -440,6 +454,7 @@ func branchExists(dir, name string) bool {
 }
 
 func TestRoundPreflightCommitTreeBlocksEarlierPlainBranch(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	m := commitFile(t, p.mac, "m.txt", "m\n") // main：Mac 领先，本可普通快进
 	gitlinkBranch(t, p.ubu, "z")              // z 只在 Ubuntu，提交树含子模块
@@ -460,6 +475,7 @@ func TestRoundPreflightCommitTreeBlocksEarlierPlainBranch(t *testing.T) {
 }
 
 func TestRoundPreflightLocalOnlyBranchMergeOptions(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	commitFile(t, p.mac, "m.txt", "m\n")
 	ag(t, p.mac, "branch", "only", "main")
@@ -475,6 +491,7 @@ func TestRoundPreflightLocalOnlyBranchMergeOptions(t *testing.T) {
 }
 
 func TestRoundSecondPreflightAfterAutoCommitReportsWrites(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	// 提交前钩子在提交时塞进一个 gitlink：自动提交前一切在范围内，提交后新提交含子模块
 	hook := filepath.Join(p.ubu, ".git", "hooks", "pre-commit")
@@ -518,6 +535,7 @@ func failExchangeWhenTmp(p rpair, env RoundEnv) RoundEnv {
 }
 
 func TestRoundAutoMergeTransferFailureUpdatesNeitherSide(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	m := commitFile(t, p.mac, "a.txt", "a\n")
 	u := commitFile(t, p.ubu, "b.txt", "b\n")
@@ -553,6 +571,7 @@ func (b *beforeApplyRunner) Run(ctx context.Context, cmd string, stdin []byte) (
 }
 
 func TestRoundAutoMergeUbuntuFastForwardFailureKeepsMac(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	commitFile(t, p.mac, "a.txt", "a\n")
 	commitFile(t, p.ubu, "b.txt", "b\n")
@@ -577,6 +596,7 @@ func TestRoundAutoMergeUbuntuFastForwardFailureKeepsMac(t *testing.T) {
 }
 
 func TestRoundLeftoverTmpMergeBranchIsCleanedAndIgnored(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
 	name := tmpMergePrefix + c

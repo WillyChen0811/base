@@ -48,6 +48,7 @@ func (l *localRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byte
 const testBin = "/usr/local/bin/xxyi-msg"
 
 func TestRemoteFactsRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "worktree", "add", "-q", dir+"-wt", "feat")
@@ -87,6 +88,7 @@ func TestRemoteFactsRoundTrip(t *testing.T) {
 }
 
 func TestRemoteFactsOutOfScopeIsNotFailure(t *testing.T) {
+	t.Parallel()
 	dir, c1, _ := ffRepo(t)
 	ag(t, dir, "branch", "a=b", c1)
 	resp, err := RemoteFacts(context.Background(), &localRunner{}, testBin, FactsRequest{Repo: dir, Side: SideUbuntu})
@@ -103,6 +105,7 @@ func TestRemoteFactsOutOfScopeIsNotFailure(t *testing.T) {
 }
 
 func TestRemoteFactsNonUTF8Branch(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "darwin" {
 		t.Skip("APFS/macOS 上 git 拒绝含非 UTF-8 字节的引用名（Illegal byte sequence），refs/heads/bad\\xff 建不出来；" +
 			"非 UTF-8 分支名只会出现在 Linux 仓库，这个情形只在 Linux 出现")
@@ -116,6 +119,7 @@ func TestRemoteFactsNonUTF8Branch(t *testing.T) {
 }
 
 func TestRemoteApplyFastForward(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	r := &localRunner{}
@@ -137,6 +141,7 @@ func TestRemoteApplyFastForward(t *testing.T) {
 }
 
 func TestRemoteApplyCreateAndMerge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newRepo(t)
 	base := rev(t, dir, "HEAD")
@@ -157,6 +162,7 @@ func TestRemoteApplyCreateAndMerge(t *testing.T) {
 }
 
 func TestRemoteApplyOutOfScope(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "branch", "a=b", c1)
 	before := snapshot(t, dir)
@@ -171,6 +177,7 @@ func TestRemoteApplyOutOfScope(t *testing.T) {
 }
 
 func TestServeRejectsBadInputWithoutWriting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	before := snapshot(t, dir)
@@ -238,6 +245,7 @@ func (r *recRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byte, 
 }
 
 func TestRemoteCommandStringNeverContainsRequest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	nasty := []string{"/tmp/a b/'q'\"d\"/$(touch pwn)/`id`/中文;rm -rf /", "x y", "$(id)", "中文 分支", "a'b\"c"}
 	for _, n := range nasty {
@@ -255,6 +263,7 @@ func TestRemoteCommandStringNeverContainsRequest(t *testing.T) {
 }
 
 func TestRemoteXxyiMsgPathValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := &recRunner{}
 	for _, p := range []string{"", "x; id", "a b", "$(id)", "a`b`", "a'b", "-rf", "中文", "a|b", "a\nb", "a&b"} {

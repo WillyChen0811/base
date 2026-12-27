@@ -82,6 +82,7 @@ func commitFileOn(t *testing.T, dir, branch, base, file, content string) string 
 }
 
 func TestCollectRelations(t *testing.T) {
+	t.Parallel()
 	dir, base := relationRepo(t)
 	bs, repo, err := collect(t, dir, nil, RepoFacts{}, nil)
 	if err != nil {
@@ -122,6 +123,7 @@ func TestCollectRelations(t *testing.T) {
 }
 
 func TestCollectMacWorktrees(t *testing.T) {
+	t.Parallel()
 	dir, _ := relationRepo(t)
 	// 主工作区在 main：已跟踪文件改动 -> dirty
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("dirty\n"), 0o644); err != nil {
@@ -161,6 +163,7 @@ func TestCollectMacWorktrees(t *testing.T) {
 }
 
 func TestCollectBusyMergeHead(t *testing.T) {
+	t.Parallel()
 	dir, _ := relationRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	ag(t, dir, "worktree", "add", wt, "onlymac")
@@ -178,6 +181,7 @@ func TestCollectBusyMergeHead(t *testing.T) {
 }
 
 func TestCollectUbuntuWorktrees(t *testing.T) {
+	t.Parallel()
 	dir, _ := relationRepo(t)
 	rw := []WorktreeFacts{
 		{Side: SideUbuntu, Path: "/u/proj", Branch: "ubahead", Dirty: true, QuietMinutes: 25},
@@ -197,6 +201,7 @@ func TestCollectUbuntuWorktrees(t *testing.T) {
 }
 
 func TestCollectReadFailures(t *testing.T) {
+	t.Parallel()
 	if _, _, err := collect(t, filepath.Join(t.TempDir(), "nope"), nil, RepoFacts{}, nil); err == nil {
 		t.Fatal("仓库不存在应返回 error")
 	}
@@ -219,6 +224,7 @@ func TestCollectReadFailures(t *testing.T) {
 }
 
 func TestCollectFeedsDecide(t *testing.T) {
+	t.Parallel()
 	dir, base := relationRepo(t)
 	// ubahead 在 Mac 未检出但 Mac 侧 macahead 被主工作区检出且 dirty（静止 5 分钟）；
 	ag(t, dir, "checkout", "-q", "ubahead")
@@ -266,6 +272,7 @@ func TestCollectFeedsDecide(t *testing.T) {
 }
 
 func TestCollectLocalWorktrees(t *testing.T) {
+	t.Parallel()
 	dir, _ := relationRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	ag(t, dir, "worktree", "add", "--detach", wt)
@@ -296,6 +303,7 @@ func TestCollectLocalWorktrees(t *testing.T) {
 
 // 采集前后：引用、索引、工作区、stash 全部不变；对象库一个对象都没多（merge-tree 的对象写到临时目录）。
 func TestCollectIsReadOnly(t *testing.T) {
+	t.Parallel()
 	dir, _ := relationRepo(t)
 	os.WriteFile(filepath.Join(dir, "README.md"), []byte("dirty\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("u"), 0o644)
@@ -328,6 +336,7 @@ func TestCollectIsReadOnly(t *testing.T) {
 // 带子模块的仓库：即使配了 diff.ignoreSubmodules=all / submodule.<name>.ignore=all，
 // 子模块里的改动也必须算 dirty；CheckScope 判超出，执行器不写。
 func TestSubmoduleDirtyAndOutOfScope(t *testing.T) {
+	t.Parallel()
 	sub := newRepo(t)
 	dir := newRepo(t)
 	ag(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", sub, "sm")
@@ -384,6 +393,7 @@ func TestSubmoduleDirtyAndOutOfScope(t *testing.T) {
 
 // 目标提交树含子模块（工作区都不含）：写前提交树检查判超出，引用/对象不变。
 func TestCommitTreeSubmoduleOutOfScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newRepo(t)
 	a := rev(t, dir, "HEAD")
@@ -435,6 +445,7 @@ func TestCommitTreeSubmoduleOutOfScope(t *testing.T) {
 
 // RepoDir 必须是工作区根；ls-tree 用 --full-tree，子目录调用不会只查子树。
 func TestRepoDirMustBeWorktreeRoot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	sub := filepath.Join(dir, "d")
@@ -473,6 +484,7 @@ func TestRepoDirMustBeWorktreeRoot(t *testing.T) {
 
 // refs/replace、grafts、浅克隆、部分克隆：CheckScope 判超出，执行器不写。
 func TestHistoryAlteringOutOfScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	wantOOS := func(dir, key string) {
 		t.Helper()
@@ -545,6 +557,7 @@ func TestHistoryAlteringOutOfScope(t *testing.T) {
 
 // 布尔配置由 Git 规范化：yes/1/TRUE/on 都算真；无法解析判超出；假值不因此超出。
 func TestBoolConfigNormalized(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	check := func(key, val string) error {
 		dir := newRepo(t)

@@ -337,6 +337,7 @@ func (f *pfrdFix) seedMac() {
 // ── 暂缓的判定 ──────────────────────────────────────────
 
 func TestPFRoundAdmit(t *testing.T) {
+	t.Parallel()
 	lim := PFRoundLimits{MaxExpensive: 20 * time.Second, MaxUser: 60 * time.Second}
 	cases := []struct {
 		name   string
@@ -371,6 +372,7 @@ func TestPFRoundAdmit(t *testing.T) {
 // ── S1 首次 ─────────────────────────────────────────────
 
 func TestPFRoundS1First(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 
@@ -452,6 +454,7 @@ func TestPFRoundS1First(t *testing.T) {
 
 // 两边各有一份一样的内容（首次）：只写 base，不传。
 func TestPFRoundFirstSameBothSides(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "一样\n", pfrtOld)
 	f.ubPut("a.txt", "一样\n", pfrtOld)
@@ -465,6 +468,7 @@ func TestPFRoundFirstSameBothSides(t *testing.T) {
 
 // 两边各有一份同名但不同的内容（首次）：冲突，两份都留。
 func TestPFRoundFirstDifferentBothSides(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "Mac 的\n", pfrdOld(1))
 	f.ubPut("a.txt", "Ubuntu 的\n", pfrdOld(2))
@@ -482,6 +486,7 @@ func TestPFRoundFirstDifferentBothSides(t *testing.T) {
 // ── S2 双向修改 ─────────────────────────────────────────
 
 func TestPFRoundS2TwoWay(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 	f.mustDone(f.run())
@@ -525,6 +530,7 @@ func TestPFRoundS2TwoWay(t *testing.T) {
 // ── S3 冲突 ─────────────────────────────────────────────
 
 func TestPFRoundS3Conflict(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		macH, ubH    int
@@ -617,6 +623,7 @@ func TestPFRoundS3Conflict(t *testing.T) {
 // ── S3b 改 vs 删：改的赢 ────────────────────────────────
 
 func TestPFRoundS3bModifyVsDelete(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("甲.txt", "甲原始\n", pfrtOld)
 	f.macPut("乙.txt", "乙原始\n", pfrtOld)
@@ -650,6 +657,7 @@ func TestPFRoundS3bModifyVsDelete(t *testing.T) {
 // ── S4 删除传播 ─────────────────────────────────────────
 
 func TestPFRoundS4DeletePropagation(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 	f.mustDone(f.run())

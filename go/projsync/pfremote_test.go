@@ -199,6 +199,7 @@ func pfrtNoErr(t *testing.T, err error) {
 // ── poll ────────────────────────────────────────────────
 
 func TestPFRemotePollNormal(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("报告/a.docx", "A")
 	f.put("b.txt", "BB")
@@ -271,6 +272,7 @@ func TestPFRemotePollNormal(t *testing.T) {
 }
 
 func TestPFRemotePollDupAndSkipped(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	f.putIn("2025/260403J1001-副本", "b.txt", "B")
@@ -292,6 +294,7 @@ func TestPFRemotePollDupAndSkipped(t *testing.T) {
 }
 
 func TestPFRemotePollLease(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -342,6 +345,7 @@ func TestPFRemotePollLease(t *testing.T) {
 }
 
 func TestPFRemoteWhitelist(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -404,6 +408,7 @@ func TestPFRemoteWhitelist(t *testing.T) {
 // ── 严格解码 ────────────────────────────────────────────
 
 func TestPFRemoteStrictDecode(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	good := map[string]string{
@@ -467,6 +472,7 @@ func TestPFRemoteStrictDecode(t *testing.T) {
 }
 
 func TestPFRemoteOutputLimit(t *testing.T) {
+	t.Parallel()
 	s := &PFRemoteServer{}
 	if _, err := s.encode(map[string]string{"x": strings.Repeat("a", pfrOutputLimit)}); err == nil || !strings.Contains(err.Error(), "上限") {
 		t.Fatalf("超过输出上限应报错而不是截断: %v", err)
@@ -479,6 +485,7 @@ func TestPFRemoteOutputLimit(t *testing.T) {
 // ── 线上编码 ────────────────────────────────────────────
 
 func TestPFRemoteWireRoundTrip(t *testing.T) {
+	t.Parallel()
 	sha := pfrtSHA("x")
 	const dirDev = 9
 	items := []PFScanItem{
@@ -529,6 +536,7 @@ func TestPFRemoteWireRoundTrip(t *testing.T) {
 }
 
 func TestPFRemoteWireCompact(t *testing.T) {
+	t.Parallel()
 	it := PFScanItem{Path: "2026项目/报告/第三章 设计说明-终稿.docx", Kind: PFKindFile, HasStat: true, State: PFStateOK, Hash: pfrtSHA("x"),
 		Stat: PFStat{Kind: PFKindFile, Size: 123456, MtimeNs: 1790000000123456789, CtimeNs: 1790000000123456789, Ino: 12345678, Dev: 66306, Mode: 0o644}}
 	n := pfrWireSize(pfrToWire(it, 66306, new(int)))
@@ -541,6 +549,7 @@ func TestPFRemoteWireCompact(t *testing.T) {
 // ── facts ───────────────────────────────────────────────
 
 func TestPFRemoteFactsNormal(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	f.put("报告/a.docx", "AAA")
@@ -633,6 +642,7 @@ func TestPFRemoteFactsNormal(t *testing.T) {
 }
 
 func TestPFRemoteFactsCorruptCache(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	cachePath := filepath.Join(f.meta, PFRemoteCacheName, pfrtCode+".json")
@@ -650,6 +660,7 @@ func TestPFRemoteFactsCorruptCache(t *testing.T) {
 }
 
 func TestPFRemoteFactsHashBudget(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	for i := 0; i < 5; i++ {
 		f.put(fmt.Sprintf("f%d.txt", i), strings.Repeat("x", 100+i))
@@ -675,6 +686,7 @@ func TestPFRemoteFactsHashBudget(t *testing.T) {
 }
 
 func TestPFRemoteFactsNotExists(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -700,6 +712,7 @@ func TestPFRemoteFactsNotExists(t *testing.T) {
 }
 
 func TestPFRemoteFactsDup(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	f.putIn("2025/260403J1001-副本", "b.txt", "B")
@@ -713,6 +726,7 @@ func TestPFRemoteFactsDup(t *testing.T) {
 // §14.4：单元键带 R（另配目录单元）时，Ubuntu 按 rel 配对、比对编号用键的前段；
 // 同编号的别的目录（这里是主目录）进 Found，不影响这个单元。
 func TestPFRemoteFactsUnitKeyR(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "主")
 	const relR2 = "2026/260403J1001-另配"
@@ -738,6 +752,7 @@ func TestPFRemoteFactsUnitKeyR(t *testing.T) {
 }
 
 func TestPFRemoteFactsTooLarge(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	for i := 0; i < 10; i++ {
 		f.put(fmt.Sprintf("f%d.txt", i), "x")
@@ -756,6 +771,7 @@ func TestPFRemoteFactsTooLarge(t *testing.T) {
 }
 
 func TestPFRemoteFactsPaging(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	for i := 0; i < 300; i++ {
@@ -799,6 +815,7 @@ func TestPFRemoteFactsPaging(t *testing.T) {
 }
 
 func TestPFRemoteFactsPagingUnstable(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	for i := 0; i < 100; i++ {
 		f.put(fmt.Sprintf("f%03d.txt", i), fmt.Sprintf("内容%d", i))
@@ -816,6 +833,7 @@ func TestPFRemoteFactsPagingUnstable(t *testing.T) {
 
 // 翻页游标越界（单元缩小了）也按对不上处理
 func TestPFRemoteFactsCursorOutOfRange(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	out, err := f.rawServe(PFRemoteSubFacts, PFRemoteFactsRequest{Version: 1, Meta: f.meta, Root: f.root, Code: pfrtCode, Rel: pfrtRel, AfterItem: 50})

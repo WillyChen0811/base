@@ -19,6 +19,7 @@ import (
 )
 
 func TestPFDarwinRenameNoReplace(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	a, b, c := filepath.Join(d, "a"), filepath.Join(d, "b"), filepath.Join(d, "c")
 	os.WriteFile(a, []byte("A"), 0o644)
@@ -49,6 +50,7 @@ func TestPFDarwinRenameNoReplace(t *testing.T) {
 }
 
 func TestPFDarwinRenameSwap(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
 	os.WriteFile(a, []byte("A"), 0o644)
@@ -75,6 +77,7 @@ func TestPFDarwinRenameSwap(t *testing.T) {
 }
 
 func TestPFDarwinClonefile(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	src, dst := filepath.Join(d, "src"), filepath.Join(d, "dst")
 	os.WriteFile(src, []byte("原内容"), 0o644)
@@ -102,6 +105,7 @@ func TestPFDarwinClonefile(t *testing.T) {
 }
 
 func TestPFDarwinStageCopyUsesClone(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("src.docx", "共同内容")
 	probe := filepath.Join(e.stg, "probe")
@@ -127,6 +131,7 @@ func TestPFDarwinStageCopyUsesClone(t *testing.T) {
 }
 
 func TestPFDarwinUchgIsOutOfScope(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "原")
 	e.put("locked/b.docx", "原b")
@@ -163,6 +168,7 @@ func TestPFDarwinUchgIsOutOfScope(t *testing.T) {
 
 // 标志是核对之后才加的（stat 当时没看到）：不管系统调用拒绝还是放行，任何一份内容都不能丢。
 func TestPFDarwinUchgAddedInWindow(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "原")
 	want := e.expect("a.docx")

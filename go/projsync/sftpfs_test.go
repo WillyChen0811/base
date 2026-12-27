@@ -55,6 +55,7 @@ func runLocal(tmpDir string) func(ctx context.Context, cmd string) ([]byte, erro
 // ── List ────────────────────────────────────────────────
 
 func TestListNotExist(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -68,6 +69,7 @@ func TestListNotExist(t *testing.T) {
 }
 
 func TestListWithFiles(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -101,6 +103,7 @@ func TestListWithFiles(t *testing.T) {
 // ── Hash ────────────────────────────────────────────────
 
 func TestHash(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -132,6 +135,7 @@ func TestHash(t *testing.T) {
 }
 
 func TestHashFileTooShort(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -148,6 +152,7 @@ func TestHashFileTooShort(t *testing.T) {
 }
 
 func TestHashZeroN(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -164,6 +169,7 @@ func TestHashZeroN(t *testing.T) {
 // ── Read ────────────────────────────────────────────────
 
 func TestRead(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -209,6 +215,7 @@ func TestRead(t *testing.T) {
 // ── Write ───────────────────────────────────────────────
 
 func TestWrite(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -275,6 +282,7 @@ func TestWrite(t *testing.T) {
 }
 
 func TestWriteDoesNotLeaveTmpOnError(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -293,6 +301,7 @@ func TestWriteDoesNotLeaveTmpOnError(t *testing.T) {
 }
 
 func TestWriteFailureLeavesNoTmp(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 	// 目标是个目录：改名会失败，临时文件必须被清掉。
@@ -309,6 +318,7 @@ func TestWriteFailureLeavesNoTmp(t *testing.T) {
 }
 
 func TestWriteWithSpaces(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -337,6 +347,7 @@ func TestWriteWithSpaces(t *testing.T) {
 }
 
 func TestHashWithSpacesAndQuotes(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 
@@ -357,6 +368,7 @@ func TestHashWithSpacesAndQuotes(t *testing.T) {
 }
 
 func TestInvalidPath(t *testing.T) {
+	t.Parallel()
 	fs, done := setupSFTPFS(t)
 	defer done()
 

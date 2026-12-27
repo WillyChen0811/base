@@ -401,6 +401,7 @@ func pfumHas(codes []string, c string) bool {
 // ── 同步目录校验（§12.1）────────────────────────────────
 
 func TestPFUnitMove_ValidateConfig(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	if err := PFUnitMoveValidateConfig(e.cfg()); err != nil {
 		t.Fatalf("正常配置应通过：%v", err)
@@ -485,6 +486,7 @@ func TestPFUnitMove_ValidateConfig(t *testing.T) {
 }
 
 func TestPFUnitMove_UnsupportedPlatform(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "darwin" {
 		t.Skip("这条只在非 macOS 上有意义")
 	}
@@ -498,6 +500,7 @@ func TestPFUnitMove_UnsupportedPlatform(t *testing.T) {
 // ── 正常来回 ────────────────────────────────────────────
 
 func TestPFUnitMove_RoundTrip(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -587,6 +590,7 @@ func TestPFUnitMove_RoundTrip(t *testing.T) {
 
 // 项目里自带符号链接：随目录一起挪过去挪回来，链接本身原样（不跟随、不改写），提示里说明同步不处理它们。
 func TestPFUnitMove_InnerSymlinkTravelsUnchanged(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	if err := os.Symlink("备注.txt", filepath.Join(p, "快捷方式")); err != nil {
@@ -609,6 +613,7 @@ func TestPFUnitMove_InnerSymlinkTravelsUnchanged(t *testing.T) {
 
 // 同一个年份层下的第二个项目：取消第一个时年份层不空，不能删；取消最后一个才删。
 func TestPFUnitMove_YearLayerKeptUntilEmpty(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	rel2 := "2026/260403J1002-另一个项目"
 	e.project(pfumRel)
@@ -629,6 +634,7 @@ func TestPFUnitMove_YearLayerKeptUntilEmpty(t *testing.T) {
 
 // 只用了一层 rel（没有年份层）也能来回。
 func TestPFUnitMove_NoYearLayer(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	rel := "260403J1003-单层项目"
 	p := e.project(rel)
@@ -646,6 +652,7 @@ func TestPFUnitMove_NoYearLayer(t *testing.T) {
 
 // 移动日志的格式（T11、T17 依赖）：在建完上级目录之后读，字段齐全。
 func TestPFUnitMove_LogFormat(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	ino := pfumIno(t, p)
@@ -743,6 +750,7 @@ func pfumRefusalFiles(res PFUnitMoveResult, code string) []string {
 }
 
 func TestPFUnitMove_RefuseICloudPlaceholder(t *testing.T) {
+	t.Parallel()
 	t.Run("SF_DATALESS", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		e.project(pfumRel)
@@ -829,6 +837,7 @@ func TestPFUnitMove_RefuseICloudPlaceholder(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseOfficeLock(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"01 合同/~$合同.docx", "01 合同/.~lock.合同.docx#"} {
 		t.Run(name, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -856,6 +865,7 @@ func TestPFUnitMove_RefuseOfficeLock(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseRecentWrite(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	root := e.project(pfumRel)
 	if err := os.WriteFile(filepath.Join(root, "刚写的.txt"), []byte("now"), 0o644); err != nil { // mtime 是现在
@@ -869,6 +879,7 @@ func TestPFUnitMove_RefuseRecentWrite(t *testing.T) {
 
 // 排除项（.DS_Store 等）最近被写不挡路——Finder 随时在改它。
 func TestPFUnitMove_ExcludedNamesDoNotBlock(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	root := e.project(pfumRel)
 	now := time.Now()
@@ -890,6 +901,7 @@ func TestPFUnitMove_ExcludedNamesDoNotBlock(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseUnstable(t *testing.T) {
+	t.Parallel()
 	t.Run("两次扫描之间文件被改", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		root := e.project(pfumRel)
@@ -945,6 +957,7 @@ func TestPFUnitMove_RefuseUnstable(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseTargetExists(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"目录", "文件", "链接"} {
 		t.Run(kind, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -973,6 +986,7 @@ func TestPFUnitMove_RefuseTargetExists(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseCrossVolume(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	year := filepath.Join(e.syn, "2026")
@@ -988,6 +1002,7 @@ func TestPFUnitMove_RefuseCrossVolume(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseNestedMount(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	e.lstatMod = func(p string, st *PFStat) {
@@ -999,6 +1014,7 @@ func TestPFUnitMove_RefuseNestedMount(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseUnreadableDir(t *testing.T) {
+	t.Parallel()
 	pfaSkipIfRoot(t)
 	e := newPFUMEnv(t)
 	root := e.project(pfumRel)
@@ -1016,6 +1032,7 @@ func TestPFUnitMove_RefuseUnreadableDir(t *testing.T) {
 
 // 被排除的名字（. 开头的隐藏目录）读不了也要拒绝：里面有没有 iCloud 占位无从确认，挪出去就拿不回来。
 func TestPFUnitMove_RefuseUnreadableExcludedDir(t *testing.T) {
+	t.Parallel()
 	pfaSkipIfRoot(t)
 	e := newPFUMEnv(t)
 	root := e.project(pfumRel)
@@ -1044,6 +1061,7 @@ func TestPFUnitMove_RefuseUnreadableExcludedDir(t *testing.T) {
 
 // 被排除的隐藏目录嵌得太深、扫描没进去看，同样拒绝。
 func TestPFUnitMove_RefuseTooDeepExcludedDir(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	root := e.project(pfumRel)
 	deep := filepath.Join(root, ".deep") + strings.Repeat("/d", pfMaxDepth+2)
@@ -1056,6 +1074,7 @@ func TestPFUnitMove_RefuseTooDeepExcludedDir(t *testing.T) {
 // 评审 17-1：两次扫描之间新出现的占位、读不了、跨卷、Office 锁也要拦（以前只分析第一次扫描，
 // 而排除项的变化又被稳定性比较过滤掉）。夹具里 sleep 钩子在两次扫描之间动手。
 func TestPFUnitMove_RefuseRiskAppearingBetweenScans(t *testing.T) {
+	t.Parallel()
 	t.Run("排除的隐藏文件被驱逐成占位（size/mtime/ino 都没变）", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		root := e.project(pfumRel)
@@ -1136,6 +1155,7 @@ func TestPFUnitMove_RefuseRiskAppearingBetweenScans(t *testing.T) {
 
 // pfumUnstable：排除项的变动不算，但排除项在两次之间占位 / 读不了 / 消失状态不同不能被过滤掉。
 func TestPFUnitMove_UnstableKeepsRiskOfExcluded(t *testing.T) {
+	t.Parallel()
 	file := func(path string, flags uint32) PFScanItem {
 		st := PFStat{Kind: PFKindFile, Size: 5, MtimeNs: 100, Ino: 7, Flags: flags}
 		return PFScanItem{Path: path, Kind: PFKindFile, Stat: st, HasStat: true, State: PFStateOK}
@@ -1168,6 +1188,7 @@ func TestPFUnitMove_UnstableKeepsRiskOfExcluded(t *testing.T) {
 }
 
 func TestPFUnitMove_UnionKeepsOrderAndDedups(t *testing.T) {
+	t.Parallel()
 	a := []string{"b", "a"}
 	got := pfumUnion(a, []string{"a", "c", "c"})
 	if strings.Join(got, ",") != "b,a,c" {
@@ -1179,6 +1200,7 @@ func TestPFUnitMove_UnionKeepsOrderAndDedups(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseNotRealDir(t *testing.T) {
+	t.Parallel()
 	t.Run("不存在", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		e.expectRefused(t, pfumRel, PFUnitMoveCodeNotRealDir)
@@ -1225,6 +1247,7 @@ func TestPFUnitMove_RefuseNotRealDir(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseBadRel(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	for _, tc := range []struct{ rel, code string }{
@@ -1248,6 +1271,7 @@ func TestPFUnitMove_RefuseBadRel(t *testing.T) {
 }
 
 func TestPFUnitMove_RefuseRegisteredAndPending(t *testing.T) {
+	t.Parallel()
 	t.Run("编号已登记", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		e.project(pfumRel)
@@ -1296,6 +1320,7 @@ func TestPFUnitMove_RefuseRegisteredAndPending(t *testing.T) {
 
 // units.json 坏了：读到坏的就报错停下，不当成空表；文件一个字节不改。
 func TestPFUnitMove_CorruptRegistryStops(t *testing.T) {
+	t.Parallel()
 	for name, content := range map[string]string{"乱码": "{不是 JSON", "空文件": "", "不是数组": `{"a":1}`, "校验不过": `[{"code":"x","rel":"y","state":"syncing"}]`} {
 		t.Run(name, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -1337,6 +1362,7 @@ func TestPFUnitMove_CorruptRegistryStops(t *testing.T) {
 // ── 链接检查（§12.2）────────────────────────────────────
 
 func TestPFUnitMove_CheckLinks(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	relA, relB, relC, relD := "2026/260403J1001-甲", "2026/260403J1002-乙", "2026/260403J1003-丙", "2026/260403J1004-丁"
 	for _, r := range []string{relA, relB, relC, relD} {
@@ -1439,6 +1465,7 @@ func TestPFUnitMove_CheckLinks(t *testing.T) {
 // ── 新建同步项目（§12.5）────────────────────────────────
 
 func TestPFUnitMove_CreateSynced(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	res, err := e.mover().CreateSynced(bg, pfumRel)
 	if err != nil || res.Status != PFUnitMoveDone {
@@ -1491,6 +1518,7 @@ func TestPFUnitMove_CreateSynced(t *testing.T) {
 }
 
 func TestPFUnitMove_CreateSyncedRefuses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		setup func(e *pfumEnv)
@@ -1540,6 +1568,7 @@ func TestPFUnitMove_CreateSyncedRefuses(t *testing.T) {
 }
 
 func TestPFUnitMove_CreateSyncedRollsBackWhenLinkFails(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.symlink = func(target, link string) error { return syscall.EACCES }
 	res, err := e.mover().CreateSynced(bg, pfumRel)
@@ -1567,6 +1596,7 @@ func TestPFUnitMove_CreateSyncedRollsBackWhenLinkFails(t *testing.T) {
 
 // 同一个执行器上同时开始两个项目：登记表的读改写被串行，两条登记都在。
 func TestPFUnitMove_ConcurrentStarts(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	rels := []string{"2026/260403J1001-甲", "2026/260403J1002-乙", "2026/260403J1003-丙"}
 	for _, r := range rels {
@@ -1593,6 +1623,7 @@ func TestPFUnitMove_ConcurrentStarts(t *testing.T) {
 
 // pfumUnlink 只删名字：对链接只删链接；对目录（空的、不空的）都失败且目录原样。
 func TestPFUnitMove_UnlinkNeverRemovesDirs(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	target := filepath.Join(e.home, "target")
 	e.put(target, "a.txt", "a")
@@ -1640,6 +1671,7 @@ func pfumWritePathsList(t *testing.T, path, body string) {
 
 // 评审 17-2：清单路径为空时不能让开始同步的闸失效——构造执行器就失败（测试要绕开闸，显式给一份临时清单）。
 func TestPFUnitMove_EmptyPathsListRejected(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	for name, v := range map[string]string{"空": "", "相对路径": "projfiles-paths.json"} {
 		c := e.cfg()
@@ -1669,6 +1701,7 @@ func TestPFUnitMove_EmptyPathsListRejected(t *testing.T) {
 // 评审 22-1：编号在清单的 blocked 里（它的配置不能同步，如主目录不在工作目录下）→ 开始同步一律拒绝，
 // 原因带上清单给的 reason；不能因为清单里没有这个编号的单元就当「没配置」放行。
 func TestPFUnitMove_PathsGateBlocked(t *testing.T) {
+	t.Parallel()
 	const code = "260403J1401"
 	const relOld = "2026/260403J1401-旧资料"
 	const relCopy = "2026/260403J1401-另配"
@@ -1714,6 +1747,7 @@ func TestPFUnitMove_PathsGateBlocked(t *testing.T) {
 }
 
 func TestPFUnitMove_PathsGate(t *testing.T) {
+	t.Parallel()
 	const code = "260403J1301"
 	const relMain = "2026/260403J1301-测试项目己"
 	const relCopy = "2026/260403J1301-测试项目己-副本"

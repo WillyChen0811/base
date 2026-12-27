@@ -307,6 +307,7 @@ var bg = context.Background()
 // ── 安装（新建）──────────────────────────────────────────
 
 func TestPFApplyInstallNewBasic(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新内容")
 	mtime := time.Date(2026, 9, 1, 8, 30, 15, 123456789, time.Local)
@@ -342,6 +343,7 @@ func TestPFApplyInstallNewBasic(t *testing.T) {
 }
 
 func TestPFApplyInstallNewPartMismatchDeletesPart(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	// 暂存区里叫 <sha(B)>.part 的文件，实际内容是 A（传输层按已核验复用会出事）
 	shaB := pfaSHA("B")
@@ -361,6 +363,7 @@ func TestPFApplyInstallNewPartMismatchDeletesPart(t *testing.T) {
 }
 
 func TestPFApplyInstallNewTargetExists(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "别人的")
 	part := e.stage("新")
@@ -373,6 +376,7 @@ func TestPFApplyInstallNewTargetExists(t *testing.T) {
 }
 
 func TestPFApplyInstallNewRaceCreate(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新")
 	// 核对和建父目录都做完、改名之前，别人建了同名文件
@@ -388,6 +392,7 @@ func TestPFApplyInstallNewRaceCreate(t *testing.T) {
 }
 
 func TestPFApplyInstallNewRaceCreateRemovesOwnDirs(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新")
 	// 钩子在 new:before-rename 之前上级目录已建好；这里让钩子把整个目标位置换成别人的文件，
@@ -413,6 +418,7 @@ func TestPFApplyInstallNewRaceCreateRemovesOwnDirs(t *testing.T) {
 }
 
 func TestPFApplyInstallNewNameClash(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("Report.docx", "已有")
 	part := e.stage("新")
@@ -430,6 +436,7 @@ func TestPFApplyInstallNewNameClash(t *testing.T) {
 }
 
 func TestPFApplyInstallNewParentClash(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("Docs/x.docx", "x")
 	part := e.stage("新")
@@ -442,6 +449,7 @@ func TestPFApplyInstallNewParentClash(t *testing.T) {
 }
 
 func TestPFApplyInstallNewSymlinkAndFileInPath(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	outside := filepath.Join(e.base, "outside")
 	os.MkdirAll(outside, 0o755)
@@ -460,6 +468,7 @@ func TestPFApplyInstallNewSymlinkAndFileInPath(t *testing.T) {
 }
 
 func TestPFApplyInstallNewBadNames(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新")
 	for _, rel := range []string{".DS_Store", "d/~$x.docx", "a\x01b.docx", "dir.app/x.txt", "x.tmp", "../escape", "/abs", "a//b"} {
@@ -472,6 +481,7 @@ func TestPFApplyInstallNewBadNames(t *testing.T) {
 }
 
 func TestPFApplyInstallArgsAreConfigErrors(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新")
 	bad := []PFPart{
@@ -494,6 +504,7 @@ func TestPFApplyInstallArgsAreConfigErrors(t *testing.T) {
 // 前提的类型：T5 判定产出的文件前提带 T="f"，照常核对；目录前提（T="d"）或不认识的类型给「动文件」的原语，
 // 一律是配置错误，不能当文件去核哈希、更不能静默通过。
 func TestPFApplyExpectTypeField(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	part := e.stage("新")
@@ -542,6 +553,7 @@ func TestPFApplyExpectTypeField(t *testing.T) {
 }
 
 func TestPFApplyInstallNewReadOnlyDir(t *testing.T) {
+	t.Parallel()
 	pfaSkipIfRoot(t)
 	e := newPFAEnv(t)
 	os.MkdirAll(e.abs("ro"), 0o755)
@@ -554,6 +566,7 @@ func TestPFApplyInstallNewReadOnlyDir(t *testing.T) {
 }
 
 func TestPFApplyInstallNewICloudStub(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put(".a.docx.icloud", "占位")
 	part := e.stage("新")
@@ -565,6 +578,7 @@ func TestPFApplyInstallNewICloudStub(t *testing.T) {
 }
 
 func TestPFApplyInstallNewCanceled(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	part := e.stage("新")
 	ctx, cancel := context.WithCancel(bg)
@@ -575,6 +589,7 @@ func TestPFApplyInstallNewCanceled(t *testing.T) {
 }
 
 func TestPFApplyInstallNewCrashWindows(t *testing.T) {
+	t.Parallel()
 	for _, w := range []string{"new:before-rename", "new:after-rename"} {
 		e := newPFAEnv(t)
 		part := e.stage("新")
@@ -591,6 +606,7 @@ func TestPFApplyInstallNewCrashWindows(t *testing.T) {
 // ── 安装（覆盖）──────────────────────────────────────────
 
 func TestPFApplyInstallOverBasic(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("d/a.docx", "旧内容")
 	os.Chmod(e.abs("d/a.docx"), 0o640)
@@ -638,6 +654,7 @@ func TestPFApplyInstallOverBasic(t *testing.T) {
 }
 
 func TestPFApplyInstallOverPreconditionMismatch(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		mut  func(w PFExpect) PFExpect
@@ -667,6 +684,7 @@ func TestPFApplyInstallOverPreconditionMismatch(t *testing.T) {
 // 前提里的哈希与目标实际内容不同，但大小、mtime、ino 都对（「改了内容又把 mtime 改回去」）：
 // 执行前的 stat 核对看不出来，交换后读内容核对发现，换回去。
 func TestPFApplyInstallOverHashMismatchSwapsBack(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "目标现在的内容")
 	want := e.expect("a.docx")
@@ -694,6 +712,7 @@ func TestPFApplyInstallOverHashMismatchSwapsBack(t *testing.T) {
 }
 
 func TestPFApplyInstallOverRaceBeforeSwap(t *testing.T) {
+	t.Parallel()
 	type tc struct {
 		name string
 		mut  func(e *pfaEnv)
@@ -734,6 +753,7 @@ func TestPFApplyInstallOverRaceBeforeSwap(t *testing.T) {
 }
 
 func TestPFApplyInstallOverTargetDeletedBeforeSwap(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	want := e.expect("a.docx")
@@ -751,6 +771,7 @@ func TestPFApplyInstallOverTargetDeletedBeforeSwap(t *testing.T) {
 }
 
 func TestPFApplyInstallOverRaceAfterSwap(t *testing.T) {
+	t.Parallel()
 	// 交换之后、核对之前，换下来的文件（用户的编辑器还开着它）又被写了一下
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
@@ -780,6 +801,7 @@ func TestPFApplyInstallOverRaceAfterSwap(t *testing.T) {
 }
 
 func TestPFApplyInstallOverStrangerDuringSwap(t *testing.T) {
+	t.Parallel()
 	// 交换之后，换下来的文件被改（要换回去），同时目标位置又被第三方换成了另一个文件：
 	// 换回去之后 slot 上是第三方的文件。两份有人写过的内容都必须留着，新内容的暂存文件没了要重传。
 	e := newPFAEnv(t)
@@ -810,6 +832,7 @@ func TestPFApplyInstallOverStrangerDuringSwap(t *testing.T) {
 // 这份内容不能改回 <sha>.part（下一次 verifyPart 会把它当坏 part 删掉），要留在 .pfswap-* 私有名字下，
 // 结果是放弃 + 不确定，Residue 写明位置；目标位置是原来的内容。
 func TestPFApplyInstallOverSwapBackRewrittenNewFileStaysPrivate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		write func(t *testing.T, p string)
@@ -875,6 +898,7 @@ func TestPFApplyInstallOverSwapBackRewrittenNewFileStaysPrivate(t *testing.T) {
 
 // 换回去之后算不出 slot 上这份的哈希（读不了）：同样留在私有名字下，放弃 + 不确定。
 func TestPFApplyInstallOverSwapBackUnreadableNewFileStaysPrivate(t *testing.T) {
+	t.Parallel()
 	pfaSkipIfRoot(t)
 	e := newPFAEnv(t)
 	e.put("a.docx", "目标现在的内容")
@@ -911,6 +935,7 @@ func TestPFApplyInstallOverSwapBackUnreadableNewFileStaysPrivate(t *testing.T) {
 }
 
 func TestPFApplyInstallOverCrashWindows(t *testing.T) {
+	t.Parallel()
 	for _, w := range []string{"over:before-swap", "over:after-swap", "over:before-recycle", "over:after-recycle"} {
 		e := newPFAEnv(t)
 		e.put("a.docx", "旧")
@@ -934,6 +959,7 @@ func TestPFApplyInstallOverCrashWindows(t *testing.T) {
 }
 
 func TestPFApplyInstallOverAfterStaleCleanDoesNotDeleteOldFile(t *testing.T) {
+	t.Parallel()
 	// 崩在交换之后：被换下来的用户文件在暂存区。PFCleanStaging 过了 7 天也不能把它删了。
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
@@ -956,6 +982,7 @@ func TestPFApplyInstallOverAfterStaleCleanDoesNotDeleteOldFile(t *testing.T) {
 }
 
 func TestPFApplyInstallOverRecyclesWithoutDeletingExisting(t *testing.T) {
+	t.Parallel()
 	// 同一路径连续覆盖两次：两份旧内容都在回收区里，后一份换名，不盖掉前一份
 	e := newPFAEnv(t)
 	e.put("a.docx", "v1")
@@ -976,6 +1003,7 @@ func TestPFApplyInstallOverRecyclesWithoutDeletingExisting(t *testing.T) {
 // ── 删除 ────────────────────────────────────────────────
 
 func TestPFApplyDeleteBasic(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("d/a.docx", "要删的")
 	want := e.expect("d/a.docx")
@@ -1010,6 +1038,7 @@ func TestPFApplyDeleteBasic(t *testing.T) {
 }
 
 func TestPFApplyDeletePreconditionMismatch(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "内容")
 	want := e.expect("a.docx")
@@ -1024,6 +1053,7 @@ func TestPFApplyDeletePreconditionMismatch(t *testing.T) {
 }
 
 func TestPFApplyDeleteRaceModifiedBeforeMove(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(e *pfaEnv){
 		"原地追加": func(e *pfaEnv) { pfaAppend(t, e.abs("a.docx"), "+新写的") },
 		"改名替换": func(e *pfaEnv) { pfaReplace(t, e.abs("a.docx"), "别人换的") },
@@ -1053,6 +1083,7 @@ func TestPFApplyDeleteRaceModifiedBeforeMove(t *testing.T) {
 }
 
 func TestPFApplyDeleteRaceOriginalSpotOccupied(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	want := e.expect("a.docx")
@@ -1083,6 +1114,7 @@ func TestPFApplyDeleteRaceOriginalSpotOccupied(t *testing.T) {
 }
 
 func TestPFApplyDeleteCrashWindows(t *testing.T) {
+	t.Parallel()
 	for _, w := range []string{"del:before-move", "del:after-move", "del:after-verify"} {
 		e := newPFAEnv(t)
 		e.put("a.docx", "旧")
@@ -1096,6 +1128,7 @@ func TestPFApplyDeleteCrashWindows(t *testing.T) {
 // ── 改名 ────────────────────────────────────────────────
 
 func TestPFApplyRenameBasic(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("旧目录/a.mp4", "视频内容")
 	want := e.expect("旧目录/a.mp4")
@@ -1117,6 +1150,7 @@ func TestPFApplyRenameBasic(t *testing.T) {
 }
 
 func TestPFApplyRenameTargetExistsAndClash(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "A")
 	e.put("b.docx", "B")
@@ -1133,6 +1167,7 @@ func TestPFApplyRenameTargetExistsAndClash(t *testing.T) {
 }
 
 func TestPFApplyRenameRaceModified(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	want := e.expect("a.docx")
@@ -1166,6 +1201,7 @@ func TestPFApplyRenameRaceModified(t *testing.T) {
 }
 
 func TestPFApplyConflictRename(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("d/报告.docx", "落败的")
 	name, err := PFConflictName("报告.docx", "Mac", time.Date(2026, 10, 26, 15, 30, 0, 0, time.Local), nil)
@@ -1186,6 +1222,7 @@ func TestPFApplyConflictRename(t *testing.T) {
 // ── Office 锁 ───────────────────────────────────────────
 
 func TestPFApplyOfficeLocks(t *testing.T) {
+	t.Parallel()
 	type op struct {
 		name string
 		run  func(e *pfaEnv, want PFExpect) (PFApplyResult, error)
@@ -1237,6 +1274,7 @@ func TestPFApplyOfficeLocks(t *testing.T) {
 }
 
 func TestPFApplyOfficeLockLongName(t *testing.T) {
+	t.Parallel()
 	// 主名 ≥8 个字符时锁名被「~$」顶掉开头两个字符
 	e := newPFAEnv(t)
 	e.put("report2026.docx", "原")
@@ -1252,6 +1290,7 @@ func TestPFApplyOfficeLockLongName(t *testing.T) {
 // ── 只读、iCloud、前提里的类型 ──────────────────────────
 
 func TestPFApplyReadOnly(t *testing.T) {
+	t.Parallel()
 	pfaSkipIfRoot(t)
 	e := newPFAEnv(t)
 	e.put("a.docx", "原")
@@ -1281,6 +1320,7 @@ func TestPFApplyReadOnly(t *testing.T) {
 }
 
 func TestPFApplyDatalessIsDeferred(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "原")
 	want := e.expect("a.docx")
@@ -1316,6 +1356,7 @@ func TestPFApplyDatalessIsDeferred(t *testing.T) {
 }
 
 func TestPFApplyNotRegularTargets(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	os.MkdirAll(e.abs("adir"), 0o755)
 	os.Symlink("adir", e.abs("alink"))
@@ -1332,6 +1373,7 @@ func TestPFApplyNotRegularTargets(t *testing.T) {
 // ── 不同卷 ──────────────────────────────────────────────
 
 func TestPFApplyDifferentVolumeIsConfigError(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	// 回收区在另一个卷
 	otherRec, err := NewPFRecycle(filepath.Join(e.base, "meta", "回收2"), PFRecycleOptions{
@@ -1400,6 +1442,7 @@ func TestPFApplyDifferentVolumeIsConfigError(t *testing.T) {
 // ── 复制复用 ────────────────────────────────────────────
 
 func TestPFApplyStageCopyAndInstall(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("老位置/大视频.mp4", "视频字节")
 	sha := pfaSHA("视频字节")
@@ -1437,6 +1480,7 @@ func TestPFApplyStageCopyAndInstall(t *testing.T) {
 }
 
 func TestPFApplyStageCopyOver(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("src.docx", "共同内容")
 	e.put("dst.docx", "旧的")
@@ -1449,6 +1493,7 @@ func TestPFApplyStageCopyOver(t *testing.T) {
 }
 
 func TestPFApplyStageCopySourceMismatch(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("src.docx", "来源现在的内容")
 	// 期望的哈希与来源实际内容不同（来源已被改）：删掉复制品，放弃
@@ -1473,6 +1518,7 @@ func TestPFApplyStageCopySourceMismatch(t *testing.T) {
 }
 
 func TestPFApplyStageCopyExistingPart(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("src.docx", "内容")
 	sha := pfaSHA("内容")
@@ -1489,6 +1535,7 @@ func TestPFApplyStageCopyExistingPart(t *testing.T) {
 // ── 目录 ────────────────────────────────────────────────
 
 func TestPFApplyMkdirRmdir(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	res, err := e.a.Mkdir(bg, "a/b/c")
 	e.wantDone(res, err)
@@ -1533,6 +1580,7 @@ func TestPFApplyMkdirRmdir(t *testing.T) {
 }
 
 func TestPFApplyRmdirRaceFileAdded(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	os.MkdirAll(e.abs("d"), 0o755)
 	// 核对之后、rmdir 之前有人往目录里放了文件：rmdir 由系统确认为空，所以会失败，文件不丢
@@ -1543,6 +1591,7 @@ func TestPFApplyRmdirRaceFileAdded(t *testing.T) {
 }
 
 func TestPFApplyRmdirSymlinkAndSiblings(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	os.MkdirAll(e.base+"/outside", 0o755)
 	os.Symlink(e.base+"/outside", e.abs("lnk"))
@@ -1563,6 +1612,7 @@ func TestPFApplyRmdirSymlinkAndSiblings(t *testing.T) {
 // ── 字节名核对（APFS 不区分大小写、对 NFC/NFD 不敏感）────────
 
 func TestPFApplyByteExactNames(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	if !pfaCaseInsensitive(t, e.root) {
 		t.Skip("这个文件系统区分大小写：按名字打不开别的文件，字节名核对不会被触发（见 pfswap_linux_test.go 的同名两文件测试）")
@@ -1607,6 +1657,7 @@ func TestPFApplyByteExactNames(t *testing.T) {
 }
 
 func TestPFApplyByteExactNamesNFD(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	nfc, nfd := "café.docx", "café.docx"
 	e.put(nfc, "nfc")
@@ -1627,6 +1678,7 @@ func TestPFApplyByteExactNamesNFD(t *testing.T) {
 // ── 取消 ────────────────────────────────────────────────
 
 func TestPFApplyCanceledBeforeStart(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "原")
 	want := e.expect("a.docx")
@@ -1651,6 +1703,7 @@ func TestPFApplyCanceledBeforeStart(t *testing.T) {
 
 // 交换之后的核对不响应取消：取消发生在交换之后，仍要完成核对并把旧文件放进回收。
 func TestPFApplyCancelAfterSwapStillFinishes(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	want := e.expect("a.docx")
@@ -1665,6 +1718,7 @@ func TestPFApplyCancelAfterSwapStillFinishes(t *testing.T) {
 }
 
 func TestPFApplyResultStrings(t *testing.T) {
+	t.Parallel()
 	for st, s := range map[PFApplyStatus]string{PFApplyDone: "完成", PFApplyAbandoned: "放弃", PFApplyDeferred: "推迟", PFApplyOutOfScope: "超出范围"} {
 		if st.String() != s {
 			t.Errorf("%d 的名字 = %q", st, st.String())
@@ -1676,6 +1730,7 @@ func TestPFApplyResultStrings(t *testing.T) {
 }
 
 func TestPFApplyResultJSONRoundTrip(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	e.put("a.docx", "旧")
 	res, err := e.a.InstallOver(bg, "a.docx", e.stage("新"), 5, e.expect("a.docx"))
@@ -1717,6 +1772,7 @@ func TestPFApplyResultJSONRoundTrip(t *testing.T) {
 }
 
 func TestPFApplyClassifyErrno(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		err    error
 		status PFApplyStatus

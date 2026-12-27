@@ -52,6 +52,7 @@ func branchPlan(t *testing.T, name string) (string, ApplyPlan) {
 }
 
 func TestScopeInRange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	if err := CheckScope(ctx, dir, nil, []string{"main", "feat"}); err != nil {
@@ -77,6 +78,7 @@ func TestScopeInRange(t *testing.T) {
 }
 
 func TestScopeLinkedWorktreeAllowed(t *testing.T) {
+	t.Parallel()
 	dir, _, _ := ffRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	ag(t, dir, "worktree", "add", "-b", "wtb", wt)
@@ -86,6 +88,7 @@ func TestScopeLinkedWorktreeAllowed(t *testing.T) {
 }
 
 func TestScopeNonNFC(t *testing.T) {
+	t.Parallel()
 	dir, p := branchPlan(t, nfdName)
 	wantOOS(t, dir, p, "NFC")
 	dir, p = branchPlan(t, nfcName) // 保守做法：Latin 带音标一律超出
@@ -93,11 +96,13 @@ func TestScopeNonNFC(t *testing.T) {
 }
 
 func TestScopeEquals(t *testing.T) {
+	t.Parallel()
 	dir, p := branchPlan(t, "a=b")
 	wantOOS(t, dir, p, "含 =")
 }
 
 func TestScopeNormalizationClash(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "darwin" {
 		t.Skip("APFS/macOS 上文件系统不区分 NFC/NFD：建了 café(NFC) 再建 café(NFD) 被 git 拒绝「已存在」，" +
 			"这种只差编码的分支对建不出来，该情形只在 Linux 仓库出现")
@@ -111,6 +116,7 @@ func TestScopeNormalizationClash(t *testing.T) {
 }
 
 func TestScopeSymbolicRef(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/feat")
 	wantOOS(t, dir, ffPlan(dir, "alias", c1, c2), "符号引用")
@@ -125,6 +131,7 @@ func TestScopeSymbolicRef(t *testing.T) {
 }
 
 func TestScopeBranchConfig(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"mergeOptions", "rebase"} {
 		dir, p := branchPlan(t, "feat2")
 		val := "--squash"
@@ -145,6 +152,7 @@ func TestScopeBranchConfig(t *testing.T) {
 }
 
 func TestScopeSparseCheckout(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "config", "core.sparseCheckout", "true")
 	wantOOS(t, dir, ffPlan(dir, "main", c1, c2), "sparse-checkout")
@@ -157,6 +165,7 @@ func TestScopeSparseCheckout(t *testing.T) {
 }
 
 func TestScopeSkipWorktreeAndAssumeUnchanged(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "update-index", "--skip-worktree", "README.md")
 	wantOOS(t, dir, ffPlan(dir, "main", c1, c2), "skip-worktree")
@@ -167,6 +176,7 @@ func TestScopeSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 }
 
 func TestScopeSeparateGitDir(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	wd, gd := filepath.Join(base, "work"), filepath.Join(base, "gitdir")
 	if err := os.MkdirAll(wd, 0o755); err != nil {
@@ -182,6 +192,7 @@ func TestScopeSeparateGitDir(t *testing.T) {
 	wantOOS(t, wd, ffPlan(wd, "feat", c1, c2), "特殊布局")
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量。
 func TestScopeInheritedGitDir(t *testing.T) {
 	other, _, _ := ffRepo(t)
 	otherSnap := snapshot(t, other)
@@ -209,6 +220,7 @@ func TestScopeInheritedGitDir(t *testing.T) {
 }
 
 func TestScopeTooManyWorktrees(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	for i := 1; i <= maxWorktrees-1; i++ { // 主 + (上限-1) = 上限，边界内
 		ag(t, dir, "worktree", "add", "-b", fmt.Sprintf("w%d", i), filepath.Join(t.TempDir(), fmt.Sprintf("w%d", i)))
@@ -222,6 +234,7 @@ func TestScopeTooManyWorktrees(t *testing.T) {
 }
 
 func TestScopeMultipleReasonsAtOnce(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	name := nfdName + "=x"
 	ag(t, dir, "branch", name, c1)
@@ -239,6 +252,7 @@ func TestScopeMultipleReasonsAtOnce(t *testing.T) {
 }
 
 func TestScopeReadFailureIsOutOfScope(t *testing.T) {
+	t.Parallel()
 	err := CheckScope(context.Background(), filepath.Join(t.TempDir(), "nonexistent"), nil, []string{"main"})
 	var oos *ErrOutOfScope
 	if !errors.As(err, &oos) || len(oos.Reasons) == 0 {
@@ -252,6 +266,7 @@ func TestScopeReadFailureIsOutOfScope(t *testing.T) {
 }
 
 func TestCreateBranchOutOfScopeNoWrite(t *testing.T) {
+	t.Parallel()
 	dir, c1, _ := ffRepo(t)
 	before := snapshot(t, dir)
 	err := CreateBranch(context.Background(), ApplyPlan{RepoDir: dir, Branch: "x=y", NewOID: c1, Kind: KindCreateOnOther})
@@ -266,6 +281,7 @@ func TestCreateBranchOutOfScopeNoWrite(t *testing.T) {
 }
 
 func TestParseGitVersion(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in       string
 		ma, mi   int
@@ -289,6 +305,7 @@ func TestParseGitVersion(t *testing.T) {
 }
 
 func TestCleanEnv(t *testing.T) {
+	t.Parallel()
 	got := cleanEnv([]string{"PATH=/bin", "GIT_DIR=/x", "HOME=/h", "GIT_CONFIG_COUNT=1", "GITHUB_TOKEN=a", "GIT_SSH_COMMAND=ssh"})
 	want := []string{"PATH=/bin", "HOME=/h", "GITHUB_TOKEN=a"}
 	if !reflect.DeepEqual(got, want) {
@@ -297,6 +314,7 @@ func TestCleanEnv(t *testing.T) {
 }
 
 func TestNormalizationClashesAndMerge(t *testing.T) {
+	t.Parallel()
 	merged := MergeBranchNames([]string{"main", nfcName, "功能"}, []string{"main", nfdName})
 	if len(merged) != 4 {
 		t.Fatalf("合并去重不对: %q", merged)
@@ -311,6 +329,7 @@ func TestNormalizationClashesAndMerge(t *testing.T) {
 }
 
 func TestScopeAnyUnsafeLocalBranchStopsRepo(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "darwin" {
 		t.Skip("APFS/macOS \u4e0a\u6587\u4ef6\u7cfb\u7edf\u4e0d\u533a\u5206 NFC/NFD\uff1a\u0100(U+0100) \u4e0e A+U+0304 \u53ea\u5dee\u7f16\u7801\uff0c\u7b2c\u4e8c\u4e2a\u88ab git \u62d2\u7edd\u300c\u5df2\u5b58\u5728\u300d\uff0c" +
 			"\u8fd9\u79cd\u5206\u652f\u5bf9\u5728 macOS \u4e0a\u5efa\u4e0d\u51fa\u6765\uff0c\u8be5\u60c5\u5f62\u53ea\u5728 Linux \u4ed3\u5e93\u51fa\u73b0")
@@ -328,6 +347,7 @@ func TestScopeAnyUnsafeLocalBranchStopsRepo(t *testing.T) {
 }
 
 func TestAutoMergeBlockedByMergeInProgress(t *testing.T) {
+	t.Parallel()
 	dir, c1, c2 := ffRepo(t)
 	if err := os.WriteFile(filepath.Join(dir, ".git", "MERGE_HEAD"), []byte(c2+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -343,6 +363,7 @@ func TestAutoMergeBlockedByMergeInProgress(t *testing.T) {
 }
 
 func TestScopeBranchNameWhitespaceNotTrimmed(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"\u00a0lead", "trail\u3000"} {
 		dir, c1, c2 := ffRepo(t)
 		if _, err := exec.Command("git", "-C", dir, "check-ref-format", "--branch", name).Output(); err != nil {
@@ -358,6 +379,7 @@ func TestScopeBranchNameWhitespaceNotTrimmed(t *testing.T) {
 }
 
 func TestScopeNarrowWhitelist(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"x\u302a\u302b", "x\u302f", "ＡＢ", "功能、测试", "功能，测试", "a\u3000", "q\u3001"} {
 		dir, p := branchPlan(t, name) // ag 建分支，git 不接受会直接失败
 		wantOOS(t, dir, p, "NFC")

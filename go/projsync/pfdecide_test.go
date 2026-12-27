@@ -276,6 +276,7 @@ func pfdtJSON(t *testing.T, pl *PFPlan) string {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideTableRows(t *testing.T) {
+	t.Parallel()
 	const p = "a.txt"
 	base1 := map[string]string{p: "v1"}
 	cases := []struct {
@@ -349,6 +350,7 @@ func TestPFDecideTableRows(t *testing.T) {
 
 // 跳过的目录里面也不能有任何动作；第 17 行连子树一起跳过。
 func TestPFDecideKindMismatchSkipsSubtree(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(nil)
 	mac := []PFScanItem{pfdtF("x", "一个文件")}
 	ub := []PFScanItem{pfdtD("x"), pfdtF("x/a.txt", "里面的文件"), pfdtD("x/s"), pfdtF("x/s/b.txt", "更里面")}
@@ -362,6 +364,7 @@ func TestPFDecideKindMismatchSkipsSubtree(t *testing.T) {
 
 // 动作带的「判定时看到的前提」要和扫描条目一一对应。
 func TestPFDecideActionExpectations(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1", "gone.txt": "g1"})
 	mac := []PFScanItem{pfdtF("a.txt", "v1", pfdtAt(9, 0, 0)), pfdtF("gone.txt", "g1", pfdtAt(9, 1, 0)), pfdtF("new.txt", "新文件", pfdtAt(9, 2, 0))}
 	ub := []PFScanItem{pfdtF("a.txt", "v2版本更长", pfdtAt(9, 30, 0))}
@@ -408,6 +411,7 @@ func TestPFDecideActionExpectations(t *testing.T) {
 
 // 行 7、13 的 base 条目两边都是真实 stat，没有待填的。
 func TestPFDecideBaseOnlyActions(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"s.txt": "v1"})
 	mac := []PFScanItem{pfdtF("s.txt", "v2", pfdtAt(9, 0, 0)), pfdtF("n.txt", "same", pfdtAt(9, 1, 0))}
 	ub := []PFScanItem{pfdtF("s.txt", "v2", pfdtAt(9, 5, 0)), pfdtF("n.txt", "same", pfdtAt(9, 6, 0))}
@@ -429,6 +433,7 @@ func TestPFDecideBaseOnlyActions(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideG1UnitDirMissing(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1", "b.txt": "v1"})
 	items := []PFScanItem{pfdtF("a.txt", "v1"), pfdtF("b.txt", "v1")}
 	for _, missing := range []PFSide{PFSideMac, PFSideUbuntu} {
@@ -457,6 +462,7 @@ func TestPFDecideG1UnitDirMissing(t *testing.T) {
 
 // 没有 base 的新单元，对方还没有目录：不是 G1，先建单元根目录，再按首次规则推过去。
 func TestPFDecideRootMissingFirstTime(t *testing.T) {
+	t.Parallel()
 	mac := []PFScanItem{pfdtD("d"), pfdtF("d/a.txt", "内容"), pfdtF("b.txt", "乙")}
 	in := pfdtIn(nil, mac, nil)
 	in.Ubuntu = nil
@@ -473,6 +479,7 @@ func TestPFDecideRootMissingFirstTime(t *testing.T) {
 }
 
 func TestPFDecideG2DirIDChanged(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1", "gone.txt": "g"})
 	mac := []PFScanItem{pfdtF("a.txt", "v1"), pfdtF("gone.txt", "g")} // Ubuntu 没有 gone.txt：正常是第 4 行删 Mac
 	ub := []PFScanItem{pfdtF("a.txt", "v1")}
@@ -514,6 +521,7 @@ func TestPFDecideG2DirIDChanged(t *testing.T) {
 }
 
 func TestPFDecideG4(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1"})
 	items := []PFScanItem{pfdtF("a.txt", "v1")}
 
@@ -551,6 +559,7 @@ func TestPFDecideG4(t *testing.T) {
 
 // §14.2：Ubuntu 上同编号还有别的目录（没配置）只报告，不停整个单元，文案不承诺合并。
 func TestPFDecideUbuntuDupReportOnly(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1"})
 	items := []PFScanItem{pfdtF("a.txt", "v1")}
 	in := pfdtIn(b, items, items)
@@ -571,6 +580,7 @@ func TestPFDecideUbuntuDupReportOnly(t *testing.T) {
 }
 
 func TestPFDecideG5BaseUntrusted(t *testing.T) {
+	t.Parallel()
 	mac := []PFScanItem{pfdtF("a.txt", "v1")}
 	ub := []PFScanItem{pfdtF("b.txt", "v2")}
 	in := pfdtIn(nil, mac, ub)
@@ -594,6 +604,7 @@ func TestPFDecideG5BaseUntrusted(t *testing.T) {
 }
 
 func TestPFDecideG6ClockSkew(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"c.txt": "v1"})
 	// Ubuntu 比 Mac 新一小时。
 	mac := []PFScanItem{pfdtF("c.txt", "m", pfdtAt(10, 0, 0))}
@@ -633,6 +644,7 @@ func TestPFDecideG6ClockSkew(t *testing.T) {
 
 // G3 只报告，不拦。
 func TestPFDecideG3ReportOnly(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	var mac, ub []PFScanItem
 	for i := 0; i < 6; i++ {
@@ -673,6 +685,7 @@ func TestPFDecideG3ReportOnly(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideFirstTimeNeverDeletes(t *testing.T) {
+	t.Parallel()
 	mac := []PFScanItem{
 		pfdtD("d"), pfdtF("d/only-mac.txt", "只在 Mac"), pfdtF("same.txt", "一样"),
 		pfdtF("diff.txt", "Mac 版本", pfdtAt(10, 0, 0)), pfdtF("m.txt", "m"),
@@ -706,6 +719,7 @@ func TestPFDecideFirstTimeNeverDeletes(t *testing.T) {
 
 // G2 触发时旧 base 里的条目一概不信：本来是「另一边删了」的情形，改成新文件处理，不删。
 func TestPFDecideFirstTimeIgnoresOldBaseEntries(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1", "b.txt": "v1", "c.txt": "v1", "d.txt": "v1"}, "dir")
 	mac := []PFScanItem{pfdtF("a.txt", "v1"), pfdtF("b.txt", "改了"), pfdtD("dir")}
 	ub := []PFScanItem{pfdtF("c.txt", "v9")}
@@ -723,6 +737,7 @@ func TestPFDecideFirstTimeIgnoresOldBaseEntries(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideSubtreeNotSeenIsNotDeletion(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"link/x.txt": "x", "link/s/y.txt": "y", "other.txt": "o"}
 	b := pfdtNewBase(files, "link", "link/s")
 	uItems := []PFScanItem{pfdtD("link"), pfdtF("link/x.txt", "x"), pfdtD("link/s"), pfdtF("link/s/y.txt", "y"), pfdtF("other.txt", "o")}
@@ -774,6 +789,7 @@ func TestPFDecideSubtreeNotSeenIsNotDeletion(t *testing.T) {
 
 // 重复出现在扫描里的路径当不明。
 func TestPFDecideDuplicateItemIsUnknown(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"a.txt": "v1"})
 	mac := []PFScanItem{pfdtF("a.txt", "v1"), pfdtF("a.txt", "v2")}
 	ub := []PFScanItem{pfdtF("a.txt", "v1")}
@@ -787,6 +803,7 @@ func TestPFDecideDuplicateItemIsUnknown(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideDirs(t *testing.T) {
+	t.Parallel()
 	t.Run("一边新建目录另一边建", func(t *testing.T) {
 		b := pfdtNewBase(nil)
 		pl := PFDecide(pfdtIn(b, []PFScanItem{pfdtD("a"), pfdtD("a/b")}, []PFScanItem{pfdtD("z")}))
@@ -857,6 +874,7 @@ func TestPFDecideDirs(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideDirRenameReusesLocalFiles(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"old/a.mp4": "AAAA", "old/b.mp4": "BBBBBB", "old/s/c.mp4": "C"}, "old", "old/s")
 	// Mac 没动；Ubuntu 把 old 改名成 new。
 	mac := []PFScanItem{pfdtD("old"), pfdtF("old/a.mp4", "AAAA"), pfdtF("old/b.mp4", "BBBBBB"), pfdtD("old/s"), pfdtF("old/s/c.mp4", "C")}
@@ -894,6 +912,7 @@ func TestPFDecideDirRenameReusesLocalFiles(t *testing.T) {
 }
 
 func TestPFDecideRenameSingleFileAndSameContentChoice(t *testing.T) {
+	t.Parallel()
 	// 两个内容相同的文件在 Ubuntu 上互换了名字：每个新名字配一个要删的旧文件，文件名相同的优先
 	// （内容一样，配谁都对；这里只锁住「各配一个、不重传、结果确定」）。
 	b := pfdtNewBase(map[string]string{"x/same.bin": "SAME", "y/same2.bin": "SAME"}, "x", "y")
@@ -906,6 +925,7 @@ func TestPFDecideRenameSingleFileAndSameContentChoice(t *testing.T) {
 }
 
 func TestPFDecideCloneLocalReuse(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"keep/orig.bin": "BIGBIGBIG"}, "keep")
 	mac := []PFScanItem{pfdtD("keep"), pfdtF("keep/orig.bin", "BIGBIGBIG"), pfdtD("copy"), pfdtF("copy/new.bin", "BIGBIGBIG")}
 	ub := []PFScanItem{pfdtD("keep"), pfdtF("keep/orig.bin", "BIGBIGBIG")}
@@ -935,6 +955,7 @@ func TestPFDecideCloneLocalReuse(t *testing.T) {
 }
 
 func TestPFDecideFirstTimeCloneBothWays(t *testing.T) {
+	t.Parallel()
 	mac := []PFScanItem{pfdtD("a"), pfdtF("a/x.bin", "X内容"), pfdtF("m.bin", "只有Mac")}
 	ub := []PFScanItem{pfdtD("b"), pfdtF("b/x.bin", "X内容")}
 	pl := PFDecide(pfdtIn(nil, mac, ub))
@@ -950,6 +971,7 @@ func TestPFDecideFirstTimeCloneBothWays(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideConflictNamingAndWinner(t *testing.T) {
+	t.Parallel()
 	b := pfdtNewBase(map[string]string{"报告.docx": "v1", "子/报告.docx": "v1"}, "子")
 	mkIn := func(mMt, uMt int64) PFDecideInput {
 		return pfdtIn(b,
@@ -1057,6 +1079,7 @@ func TestPFDecideConflictNamingAndWinner(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideNameClashes(t *testing.T) {
+	t.Parallel()
 	t.Run("同一边撞名：两个都跳过，另一边的同名文件也不动", func(t *testing.T) {
 		b := pfdtNewBase(map[string]string{"Report.docx": "v1"})
 		mac := []PFScanItem{pfdtF("Report.docx", "v1")}
@@ -1138,6 +1161,7 @@ func TestPFDecideNameClashes(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFDecideOfficeLocks(t *testing.T) {
+	t.Parallel()
 	const doc = "report.docx"
 	b := pfdtNewBase(map[string]string{doc: "v1"})
 	same, changed := []PFScanItem{pfdtF(doc, "v1")}, []PFScanItem{pfdtF(doc, "v2")}
@@ -1245,6 +1269,7 @@ func pfdtLedger(db, js string) []PFScanItem {
 func pfdtLedgerHash(db, js string) string { return PFLedgerPairHash(pfdtSHA(db), pfdtSHA(js)) }
 
 func TestPFDecideHistorySnapshots(t *testing.T) {
+	t.Parallel()
 	dirs := pfdtHVDirs()
 	with := func(extra ...PFScanItem) []PFScanItem { return append(append([]PFScanItem(nil), dirs...), extra...) }
 
@@ -1291,6 +1316,7 @@ func TestPFDecideHistorySnapshots(t *testing.T) {
 }
 
 func TestPFDecideLedger(t *testing.T) {
+	t.Parallel()
 	dirs := pfdtHVDirs()
 	scan := func(db, js string, extra ...PFScanItem) []PFScanItem {
 		out := append(append([]PFScanItem(nil), dirs...), pfdtLedger(db, js)...)
@@ -1472,6 +1498,7 @@ func pfdtRich() PFDecideInput {
 }
 
 func TestPFDecideRichScenario(t *testing.T) {
+	t.Parallel()
 	pl := PFDecide(pfdtRich())
 	pfdtMustNotStop(t, pl)
 	// 这个场景的预期，逐条核一遍：
@@ -1497,6 +1524,7 @@ func TestPFDecideRichScenario(t *testing.T) {
 }
 
 func TestPFDecideDeterministicUnderShuffle(t *testing.T) {
+	t.Parallel()
 	in := pfdtRich()
 	want := pfdtJSON(t, PFDecide(in))
 	for i := 0; i < 50; i++ {
@@ -1529,6 +1557,7 @@ func pfdtShuffledNames(r *rand.Rand, names []PFRawName) []PFRawName {
 
 // 动作按 (阶段, 路径) 排序：建目录最先，rmdir 深的先，台账最后。
 func TestPFDecideActionOrder(t *testing.T) {
+	t.Parallel()
 	pl := PFDecide(PFDecideInput{})
 	if !pl.Verdict.Stopped {
 		t.Fatal("两边都没有目录应停下")
@@ -1856,6 +1885,7 @@ func pfdtCheckInvariants(t *testing.T, tag string, in PFDecideInput, pl *PFPlan)
 }
 
 func TestPFDecideRandomProperties(t *testing.T) {
+	t.Parallel()
 	n := 600
 	if testing.Short() {
 		n = 100
@@ -1926,6 +1956,7 @@ func TestPFDecideRandomProperties(t *testing.T) {
 
 // 和真的 PFBase（T4）对得上：存盘、重新载入后直接当视图用。
 func TestPFDecideWithRealBase(t *testing.T) {
+	t.Parallel()
 	meta := t.TempDir()
 	b, err := PFBaseCreate(meta, pfTU, PFBaseMeta{MacRel: pfdtRel, UbuntuRel: pfdtRel, MacDirID: pfdtMacDir, UbuntuDirID: pfdtUbDir})
 	if err != nil {

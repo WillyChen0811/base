@@ -27,6 +27,7 @@ const (
 // ---------------------------------------------------------------------------------------------
 
 func TestPFExclude(t *testing.T) {
+	t.Parallel()
 	const hist = "项目/6-其他/历史版本"
 	cases := []struct {
 		name   string
@@ -125,6 +126,7 @@ func TestPFExclude(t *testing.T) {
 }
 
 func TestPFICloudPlaceholder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		want string
@@ -156,6 +158,7 @@ func TestPFICloudPlaceholder(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFCheckPath(t *testing.T) {
+	t.Parallel()
 	seg := func(n int) string { return strings.Repeat("a", n) }
 	cjk := func(n int) string { return strings.Repeat("字", n) } // 每个 3 字节
 	// 总长恰好 1000 与 1001 字节的路径
@@ -255,6 +258,7 @@ func TestPFCheckPath(t *testing.T) {
 }
 
 func TestPFCheckName(t *testing.T) {
+	t.Parallel()
 	ok := []struct {
 		name  string
 		isDir bool
@@ -289,6 +293,7 @@ func TestPFCheckName(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFFoldKey(t *testing.T) {
+	t.Parallel()
 	same := [][2]string{
 		{"Report.docx", "report.docx"},
 		{"REPORT.DOCX", "report.docx"},
@@ -329,6 +334,7 @@ func TestPFFoldKey(t *testing.T) {
 }
 
 func TestPFSameSideClashes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		names []string
@@ -360,6 +366,7 @@ func TestPFSameSideClashes(t *testing.T) {
 }
 
 func TestPFCrossSideClashes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		mac, ubuntu []string
@@ -393,6 +400,7 @@ func TestPFCrossSideClashes(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFOfficeLockCandidates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		x    string
 		want []string
@@ -423,6 +431,7 @@ func TestPFOfficeLockCandidates(t *testing.T) {
 }
 
 func TestPFOfficeLocks(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		names []string
@@ -458,6 +467,7 @@ func TestPFOfficeLocks(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestPFConflictName(t *testing.T) {
+	t.Parallel()
 	ts := time.Date(2026, 10, 26, 15, 30, 45, 0, time.UTC)
 	none := func(string) bool { return false }
 	set := func(names ...string) func(string) bool { return NewPFNameSet(names).Has }
@@ -592,6 +602,7 @@ func TestPFConflictName(t *testing.T) {
 }
 
 func TestPFNameSet(t *testing.T) {
+	t.Parallel()
 	s := NewPFNameSet([]string{"Report.docx", pfCafeNFC})
 	for _, n := range []string{"Report.docx", "report.docx", "REPORT.DOCX", pfCafeNFC, pfCafeNFD} {
 		if !s.Has(n) {
@@ -648,6 +659,7 @@ func pfLoadEdge(t *testing.T) *pfEdgeFile {
 }
 
 func TestPFEdgeGolden(t *testing.T) {
+	t.Parallel()
 	f := pfLoadEdge(t)
 
 	// 先确认 JSON 里的字节没被改：NFC 与 NFD 的 café、が 各一条，且字节不同

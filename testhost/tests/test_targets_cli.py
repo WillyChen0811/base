@@ -290,7 +290,7 @@ def test_start_run_returns_after_remote_start_and_hook_can_veto(monkeypatch):
                 return ping()
             return {'env': 'e', 'env_reused': True, 'seconds': 0}
     args = Namespace(task='demo', tests=[], execution_target=None, k=None, m=None, plugin=[],
-                     plugin_file=[], plugin_env=[], n=1, run_id='r1', env_file='e.json', workdir='toy')
+                     plugin_file=[], plugin_env=[], n=None, run_id='r1', env_file='e.json', workdir='toy')
     remote = Remote()
     assert client.start_run(remote, args) == 'r1'
     assert remote.calls == ['ping', 'prepare', 'run']       # 不查 status、不取结果

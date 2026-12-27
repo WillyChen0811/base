@@ -106,6 +106,22 @@ class Transport:
             return p.stdout
         return _parse_result(cmd, p.stdout, p.stderr, p.returncode)
 
+    def download(self, cmd, path, timeout=None):
+        """输出是一个文件的动作（full_log）：直接流到 path；先写 .part，成功才改名。"""
+        argv, env = self._argv(cmd)
+        part = Path(f"{path}.part")
+        try:
+            with open(part, "wb") as f:
+                p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE,
+                                   env=env, timeout=timeout)
+            if p.returncode:
+                with open(part, "rb") as f:            # 旧入口把错误写在 stdout
+                    why = (p.stderr or f.read(300)).decode(errors="replace").strip()[-300:]
+                raise THError(f"{cmd.split()[0]} 失败（rc={p.returncode}）：{why}")
+            os.replace(part, path)
+        finally:
+            part.unlink(missing_ok=True)
+
     def call_tar(self, cmd, out_dir, member_re):
         """调输出 tar 的动作（media-audio/media-frames），边收边落盘到 out_dir，返回 index.json 的内容。
         成员名必须整串匹配 member_re（再加 index.json），别的成员、链接、绝对路径一律拒；每个文件先写 .part 再改名。

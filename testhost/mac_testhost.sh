@@ -6,7 +6,7 @@ TH="${TESTHOST_HOME:-$HOME/xxyi-testhost}"
 export PATH="$TH/miniforge/bin:${PATH:-/usr/bin:/bin}:/usr/bin:/bin:/usr/sbin:/sbin"
 PY="$TH/miniforge/bin/python"; [ -x "$PY" ] || PY=python3
 CONDA="$TH/miniforge/bin/conda"; [ -x "$CONDA" ] || CONDA=conda
-VERSION=5
+VERSION=6
 mkdir -p "$TH"/{bin,repos,snapshots,envs,runs,dl,media} 2>/dev/null
 # 退出时放掉还握着的环境锁（fail 在任何位置 exit 都会走到这里）
 LOCK_HELD=
@@ -50,6 +50,12 @@ count_running() {
   local n=0 d
   for d in "$TH"/runs/*/; do [ -d "$d" ] || continue; [ -e "$d/out/exit" ] && continue; alive "${d%/}" && n=$((n + 1)); done
   echo $n
+}
+# cancel 先在 run 目录写 cancel 标记（out/ 之外，run 清 out/ 时不丢）；还没启动的任务见标记就记为已取消
+mark_cancelled() {
+  [ -e "$1/out/exit" ] || echo 143 >"$1/out/exit"
+  [ -e "$1/out/exit.end" ] || date +%s >"$1/out/exit.end"
+  date +%s >"$1/out/cancelled"
 }
 guard_th() { [ -n "$TH" ] && [ "$TH" != "/" ] && [ -d "$TH/runs" ] || fail "测试机目录异常"; }
 
@@ -305,6 +311,11 @@ a_run() {
     [ ${#files[@]} -eq 0 ] && [ ${#plugs[@]} -eq 0 ] && [ -z "$n$k$m" ] || fail "--task 不能与测试文件、-n -k -m、--plugin 并用"
   else [ ${#files[@]} -gt 0 ] || fail "没有测试文件"; fi
   [ -e "$R/out/exit" ] || ! alive "$R" || fail "这个 run 已经在跑"
+  if [ -e "$R/cancel" ]; then
+    mark_cancelled "$R"
+    printf '{"success":true,"run_id":"%s","started":false,"state":"cancelled"}\n' "$rid"
+    return
+  fi
   rm -f "$R"/out/*
   local E="$TH/envs/$(cat "$R/envhash")" pp= p q
   while read -r p; do
@@ -365,7 +376,8 @@ PYCONTEXT
   date +%s >"$R/out/start"
   # 后台化必须只贴 nohup 这一条简单命令（fork+exec 立刻带重定向）；若把 cd&&nohup 整条放后台，
   # bash 起的作业 shell 会全程握着调用方的 stdout 管道（ssh/capture 要等 run 跑完才返回）
-  ( cd "$cwd" && { nohup env -i "${ev[@]}" bash -c 'rc=0; "$@" || rc=$?; date +%s >"$0.end"; echo $rc >"$0"' \
+  # 启动任务前最后看一次取消标记：准备期间来的 cancel 在这里拦下（此进程命令行带 run 目录，之后来的 cancel 能找到它）
+  ( cd "$cwd" && { nohup env -i "${ev[@]}" bash -c 'rc=0; if [ -e "${0%/out/exit}/cancel" ]; then rc=143; date +%s >"${0%/exit}/cancelled"; else "$@" || rc=$?; fi; date +%s >"$0.end"; echo $rc >"$0"' \
       "$R/out/exit" "${cmd[@]}" >"$R/out/log" 2>&1 </dev/null & echo $! >"$R/out/pid"; } )
   printf '{"success":true,"run_id":"%s","started":true,"workers":%s}\n' "$rid" "${n:-1}"
 }
@@ -416,6 +428,7 @@ a_cancel() {
   local R="$TH/runs/$1"; [ -d "$R/out" ] || fail "没有这个 run"
   guard_th
   local excl tset pg p left="" secs killed=0 survivors=0
+  [ -e "$R/out/exit" ] || : >"$R/cancel"      # 先写标记再找进程：run 还没写 pid 时也拦得住
   excl=$(self_excl)
   tset=""
   pg=$(cat "$R/out/pid" 2>/dev/null | tr -dc '0-9')
@@ -429,7 +442,8 @@ a_cancel() {
     tset="$tset $pg"
   done
   if [ -z "${tset// /}" ] && [ -e "$R/out/exit" ]; then
-    printf '{"success":true,"run_id":"%s","state":"finished","killed":0,"survivors":0,"note":"这个 run 已经结束"}\n' "$1"
+    local was=finished; [ -e "$R/out/cancelled" ] && was=cancelled
+    printf '{"success":true,"run_id":"%s","state":"%s","killed":0,"survivors":0,"note":"这个 run 已经结束"}\n' "$1" "$was"
     return
   fi
   echo "$tset" >"$R/out/cancelled.set"     # 审计：本次准备结束的 pid 集合
@@ -445,9 +459,7 @@ a_cancel() {
   for p in $tset; do
     if run_alive "$p"; then survivors=$((survivors + 1)); else killed=$((killed + 1)); fi
   done
-  [ -e "$R/out/exit" ] || echo 143 >"$R/out/exit"
-  [ -e "$R/out/exit.end" ] || date +%s >"$R/out/exit.end"
-  date +%s >"$R/out/cancelled"
+  mark_cancelled "$R"
   printf '{"success":true,"run_id":"%s","state":"cancelled","killed":%s,"survivors":%s}\n' "$1" "$killed" "$survivors"
 }
 
@@ -479,6 +491,7 @@ a_status() {
   if [ -e "$R/out/exit" ]; then state=finished; ex=$(cat "$R/out/exit")
   elif alive "$R"; then state=running
   elif [ -e "$R/out/pid" ]; then state=dead; fi
+  [ -e "$R/cancel" ] && [ "$state" != finished ] && [ "$state" != running ] && state=cancelled
   [ -e "$R/out/cancelled" ] && state=cancelled
   now=$(date +%s); st=$(cat "$R/out/start" 2>/dev/null || echo "$now"); en=$(cat "$R/out/exit.end" 2>/dev/null || echo "$now")
   [ "$state" = finished ] && [ -s "$R/out/junit.xml" ] && cnt=$(junit_counts "$R/out/junit.xml")
@@ -506,6 +519,13 @@ a_fetch() {
   tar -c -C "$o" -f - "${fs[@]}"
 }
 
+# full_log <run_id>：原样输出完整 out/log；出错信息走 stderr，不混进日志流
+a_full_log() {
+  safe "${1:-}" || fail "run_id 不合法" >&2
+  local f="$TH/runs/$1/out/log"; [ -f "$f" ] || fail "没有这个 run 的日志" >&2
+  cat "$f"
+}
+
 # 任务声明的 outputs（out/outputs，一行一个相对路径或通配，相对 run 目录或 run 的 out/）：命中的普通文件（不跟软链、≤50MB、不出 run 目录）
 task_outputs() {
   local R="$1" pat x
@@ -528,7 +548,7 @@ a_fetchx() {
   local x
   { for x in "$R"/* "$R"/out/*; do
     [ -f "$x" ] && [ ! -L "$x" ] || continue
-    case "${x#"$R"/}" in pythonpath|envvars|envhash|envfile|taskargv|spec.err|out/outputs|out/task|out/log|out/log.tail|out/pid|out/exit|out/exit.end|out/start|out/junit.xml) continue;; esac
+    case "${x#"$R"/}" in cancel|pythonpath|envvars|envhash|envfile|taskargv|spec.err|out/outputs|out/task|out/log|out/log.tail|out/pid|out/exit|out/exit.end|out/start|out/junit.xml) continue;; esac
     [ "$(wc -c <"$x")" -le 52428800 ] || continue
     printf '%s\n' "${x#"$R"/}"
   done
@@ -552,7 +572,7 @@ from pathlib import Path
 R = Path(sys.argv[1]).resolve()
 LIMIT = 10 * 1024**3
 SMALL = 50 * 1024**2
-INTERNAL = set('pythonpath envvars envhash envfile taskargv spec.err context.json context.version'.split())
+INTERNAL = set('cancel pythonpath envvars envhash envfile taskargv spec.err context.json context.version'.split())
 INTERNAL_OUT = set('outputs task log log.tail pid exit exit.end start junit.xml cancelled'.split())
 
 
@@ -1140,6 +1160,7 @@ case "${ARGS[0]:-}" in
   status) a_status "${ARGS[@]:1}";;
   fetch) a_fetch "${ARGS[@]:1}";;
   fetchx) a_fetchx "${ARGS[@]:1}";;
+  full_log) a_full_log "${ARGS[@]:1}";;
   plugin) a_plugin "${ARGS[@]:1}";;
   cancel) a_cancel "${ARGS[@]:1}";;
   clean) a_clean "${ARGS[@]:1}";;

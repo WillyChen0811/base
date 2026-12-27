@@ -86,6 +86,7 @@ prepare 会在环境的 site-packages 里写 `testhost_extra.pth`，把环境变
 | `plugin <id> <名.py>` | stdin 是外挂文件，落到 runs/<id>/plugins/（prepare 后、run 前） |
 | `fetch <id>` | tar：junit.xml、log.tail、exit、start |
 | `fetchx <id>` | tar：外挂写在 run 目录顶层与 out/ 里的普通文件 |
+| `full_log <id>` | 原样输出完整 out/log（`fetch` 里的 log.tail 只是末尾） |
 | `cancel <id>` | 停止该 run，回 killed/survivors 计数（找进程与记状态的规则见下） |
 | `clean runs [--keep N] / run <id> / envs / snapshots / repos` | 手动清理，只删 ~/xxyi-testhost 下；有 run 在跑时不清缓存 |
 | `media-put <sha256> <文件名> [--size 字节]` | stdin 是文件本身，校验 sha256 后存 media/<哈希>/<文件名>；已有同哈希不读 stdin、回 existed |
@@ -98,6 +99,7 @@ prepare 会在环境的 site-packages 里写 `testhost_extra.pth`，把环境变
 加上命令行里含 `runs/<id>/`（带尾斜杠，防 run1 误中 run10）的进程（抓已孤儿化、父进程变 launchd 的，如测试起的临时 PG postmaster）；
 **绝不按进程名（postgres/python/sleep）杀**，别的 run 的进程不受影响。先 SIGTERM、每 0.5 秒查一次共 5 秒，还活着的 SIGKILL 再等 1 秒。
 记 `out/cancelled`（时间戳），`out/exit` 没有补 143、`out/exit.end` 没有补当前时间；status 此后报 state=cancelled。
+找进程前先在 run 目录写 `cancel` 标记（已结束的不写）：`run` 还没写 pid、或请求还在路上时，任务启动前看到标记就不启动，记为已取消。
 run 已自己结束且无残留时只回 `state:"finished"` 不写 cancelled。之后 `clean runs`/`clean run <id>` 正常删除。
 客户端 `run`/`result` 等待中遇到 cancelled 报「已取消」退出码 130。
 

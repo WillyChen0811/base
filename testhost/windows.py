@@ -186,6 +186,13 @@ def launch(run, args):
         json.dump(spec, f)
     (run / 'out/start').write_text(str(int(time.time())))
     (run / 'running').touch()
+    # cancel writes its marker before looking at 'running', so one of the two sides sees the other.
+    if (run / 'cancel').exists():
+        (run / 'out/cancelled').touch()
+        (run / 'out/exit.end').write_text(str(int(time.time())))
+        (run / 'out/exit').write_text('130')
+        (run / 'running').unlink()
+        return dict(run_id=run.name, started=False, state='cancelled')
     try:
         # Windows OpenSSH closes its session job on disconnect. WMI starts
         # an independent supervisor with the same account, without a password.
@@ -201,6 +208,9 @@ def launch(run, args):
 
 
 def supervise(run, log):
+    if (run / 'cancel').exists():       # cancelled before the task started
+        (run / 'out/cancelled').touch()
+        return 130
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -286,6 +296,8 @@ def status(run):
         state = 'running'
     elif (out / 'exit').exists():
         state = 'cancelled' if (out / 'cancelled').exists() else 'finished'
+    elif (run / 'cancel').exists():
+        state = 'cancelled'
     elif request.exists():
         state = 'dead'
     done = state in ('finished', 'cancelled', 'dead')
@@ -301,7 +313,7 @@ def status(run):
             pass
     return dict(state=state, task=task, finished=done, log_tail=tail(run)[-2000:],
                 passed=passed, failed=failed, skipped=skipped, percent=100 if done else 0,
-                exit=int((out / 'exit').read_text()) if done and state != 'dead' else None)
+                exit=int((out / 'exit').read_text()) if done and (out / 'exit').exists() else None)
 
 
 def tar_bytes(tf, key, data):
@@ -325,8 +337,9 @@ def action_run(action, run, args):
     if action == 'status':
         return status(run)
     if action == 'cancel':
-        if (run / 'running').exists():
+        if not (run / 'out/exit').exists():
             (run / 'cancel').touch()
+        if (run / 'running').exists():
             for _ in range(100):
                 if not (run / 'running').exists():
                     break
@@ -343,6 +356,10 @@ def action_run(action, run, args):
         return fetch(run)
     if action == 'artifacts':
         return artifacts(run)
+    if action == 'full_log':
+        with (run / 'out/log').open('rb') as f:
+            shutil.copyfileobj(f, sys.stdout.buffer)
+        return None
     raise ValueError(action)
 
 
@@ -431,10 +448,10 @@ def handle(action, *args):
     ROOT.mkdir(parents=True, exist_ok=True)
     # Serialize mutations of shared caches. Status and cancellation stay available.
     with (ROOT / 'lock').open('a+b') as lock:
-        if action in ('clean', 'sync', 'prepare', 'snapshot', 'run', 'plugin', 'artifacts', 'fetch'):
+        if action in ('clean', 'sync', 'prepare', 'snapshot', 'run', 'plugin', 'artifacts', 'fetch', 'full_log'):
             # Finished runs are immutable. Let fetch proceed during another
             # run's pip install, while clean must exclude both operations.
-            lock.seek(1 if action in ('fetch', 'artifacts') else 0)
+            lock.seek(1 if action in ('fetch', 'artifacts', 'full_log') else 0)
             length = 2 if action == 'clean' else 1
             deadline = time.monotonic() + 120
             while True:
@@ -483,7 +500,7 @@ if __name__ == '__main__':
         if result is not None:
             print(json.dumps(dict(success=True, **result), ensure_ascii=False))
     except Exception as exc:
-        stream = sys.stderr if args and args[0] in ('fetch', 'artifacts') else sys.stdout
+        stream = sys.stderr if args and args[0] in ('fetch', 'artifacts', 'full_log') else sys.stdout
         code = 'not_found' if isinstance(exc, FileNotFoundError) else 'error'
         print(json.dumps(dict(success=False, message=str(exc), code=code), ensure_ascii=False), file=stream)
         sys.exit(3)

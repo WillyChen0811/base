@@ -21,7 +21,7 @@ class BrokerError(ValueError):
 
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}\Z')
 SINGLE = {'ping', 'inventory', 'capabilities', 'update', 'media-spec'}
-NAMED = {'sync', 'snapshot', 'status', 'fetch', 'fetchx', 'artifacts', 'cancel'}
+NAMED = {'sync', 'snapshot', 'status', 'fetch', 'fetchx', 'full_log', 'artifacts', 'cancel'}
 ACTIONS = SINGLE | NAMED | {'plugin', 'prepare', 'run', 'clean', 'media-put',
                              'media-audio', 'media-frames', 'media-clean'}
 

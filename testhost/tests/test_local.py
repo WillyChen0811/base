@@ -582,7 +582,7 @@ def test_media_spec_and_push_tool(mth, capsys):
     assert not (th / "bin/media.json").exists()                        # 没有 ffmpeg 的描述不收
     assert client.main(["push-tool"]) == 0
     out = capsys.readouterr().out
-    assert "v5" in out and "media.json 已更新" in out
+    assert "v6" in out and "media.json 已更新" in out
     assert (th / "bin/media.json").read_bytes() == client.MEDIA_SPEC.read_bytes()
     assert (th / "bin/testhost").read_bytes() == client.ENTRY.read_bytes()
     with pytest.raises(client.THError):

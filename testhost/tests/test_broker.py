@@ -15,7 +15,7 @@ SHA = 'a' * 64
 @pytest.mark.parametrize('command', [
     'ping', 'inventory', 'capabilities', 'update', 'media-spec',
     'sync base', 'snapshot base-a123', 'status run1', 'fetch run1',
-    'fetchx run1', 'artifacts run1', 'cancel run1', 'plugin run1 helper.py',
+    'fetchx run1', 'full_log run1', 'artifacts run1', 'cancel run1', 'plugin run1 helper.py',
     'prepare run1 base=abcdef0 --env testhost/testenv.json --snap fixture=one',
     'run run1 base -n 2 -k "foo and not bar" tests/test_x.py',
     'run run1 base --plugin-env "OUT={run}/out/a b" --task build -- "--arg=$HOME; echo hi"',

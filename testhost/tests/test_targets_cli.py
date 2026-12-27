@@ -281,13 +281,14 @@ def test_start_run_returns_after_remote_start_and_hook_can_veto(monkeypatch):
     monkeypatch.setattr(client, 'plan', lambda _: (repos, {}, [], {}))
     monkeypatch.setattr(client, 'push_repos', lambda *_: None)
     monkeypatch.setattr(client, 'push_snapshots', lambda *_: {})
+    monkeypatch.setattr(client, 'gateway_busy', lambda: False)
     class Remote:
         def __init__(self):
             self.calls = []
         def call(self, command):
             self.calls.append(command.split()[0])
             if command == 'ping':
-                return ping()
+                return dict(ping(), host='h', ncpu=4, running=0)
             return {'env': 'e', 'env_reused': True, 'seconds': 0}
     args = Namespace(task='demo', tests=[], execution_target=None, k=None, m=None, plugin=[],
                      plugin_file=[], plugin_env=[], n=None, run_id='r1', env_file='e.json', workdir='toy')

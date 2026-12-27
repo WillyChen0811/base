@@ -10,6 +10,11 @@
 RPC 底座、内存盘、AI 客户端、docx 写作、表格读取、SMB、加密、CDP/Playwright 纯函数、
 Word→PDF 转换。详见 [py/README.md](./py/README.md)。
 
+## bizcore
+
+`py/bizcore/`：websubmit 与 XXYI 原样共用的业务模块（原 `shared`/`filecore`/`doclib` 下的同名模块，按 `bizcore.<原模块名>` 放），
+随 `py/` 一起安装。与 pybase 的边界：bizcore 可以带业务规则、可以引用 pybase；pybase 保持零业务依赖，不得引用 bizcore。
+
 ## jsbase
 
 Electron 版本↔能力台账三层设计 + Electron/代理运行时地基。纯 Node 内置模块，

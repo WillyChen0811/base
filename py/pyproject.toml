@@ -88,7 +88,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["pybase*"]
+include = ["pybase*", "bizcore*"]
 
 [tool.setuptools.package-data]
 "pybase.asr" = ["*.swift"]

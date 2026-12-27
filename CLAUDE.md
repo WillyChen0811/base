@@ -207,6 +207,11 @@
 ### cdpnet / playwright_launch
 - 纯映射/判断函数，无状态、不带项目默认值；有状态的编排（事件聚合、并发控制、落库）留给调用方
 
+## bizcore
+
+- `py/bizcore/` 是 websubmit 与 XXYI 共用的业务代码，不是 pybase 的一部分：pybase 不得引用 bizcore；bizcore 不得引用 `shared`/`filecore`/`doclib`/`xxyi_work`，只引用自身、pybase 与第三方包。
+- 模块名与原仓库机械对应（`shared.a.b` → `bizcore.shared.a.b`）；对应单元测试仍在 websubmit，改动后两边都要跑。
+
 ## jsbase
 
 ### electron 台账

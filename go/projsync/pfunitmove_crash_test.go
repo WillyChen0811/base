@@ -108,6 +108,7 @@ func (sc pfumCrashScenario) recovered(t *testing.T, e *pfumEnv, want pfumWant, f
 func (sc pfumCrashScenario) runSingle(t *testing.T) {
 	for _, w := range sc.windows(t) {
 		t.Run(w, func(t *testing.T) {
+			t.Parallel() // 每个窗口各用自己的临时现场，互不影响
 			e := newPFUMEnv(t)
 			want := sc.setup(t, e)
 			sc.crashed(t, e, want, w)
@@ -131,6 +132,7 @@ func (sc pfumCrashScenario) runDouble(t *testing.T) {
 		}()
 		for _, w2 := range rws {
 			t.Run(w1+"/恢复时崩在"+w2, func(t *testing.T) {
+				t.Parallel() // 每个窗口各用自己的临时现场，互不影响
 				e := newPFUMEnv(t)
 				want := sc.setup(t, e)
 				sc.crashed(t, e, want, w1)

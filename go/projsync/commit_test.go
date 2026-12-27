@@ -11,17 +11,8 @@ import (
 	"testing"
 )
 
-// isolateGitConfig 把 HOME / XDG_CONFIG_HOME 指到临时目录，隔离用户自己的 git 配置（cleanEnv 会清 GIT_*，所以不用 GIT_CONFIG_GLOBAL）。
-func isolateGitConfig(t *testing.T) {
-	t.Helper()
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, "xdg"))
-}
-
 func commitRepo(t *testing.T) (dir, head string) {
 	t.Helper()
-	isolateGitConfig(t)
 	dir = newRepo(t)
 	commitFile(t, dir, ".gitignore", "*.log\nbuild/\n")
 	return dir, rev(t, dir, "HEAD")
@@ -50,8 +41,8 @@ func basePlan(dir, head string) CommitPlan {
 	return CommitPlan{RepoDir: dir, Worktree: dir, Branch: "main", ExpectHead: head}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitSuccess(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "README.md"), "changed\n")
 	write(t, filepath.Join(dir, "new.txt"), "new\n")
@@ -83,8 +74,8 @@ func TestAutoCommitSuccess(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitJudgeAndForce(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "a.txt"), "a\n")
 	before := snapshot(t, dir)
@@ -103,8 +94,8 @@ func TestAutoCommitJudgeAndForce(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitNothing(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "x.log"), "ignored only\n")
 	_, err := AutoCommit(context.Background(), basePlan(dir, head), finishedJudge(nil))
@@ -113,8 +104,8 @@ func TestAutoCommitNothing(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("HEAD 不符", func(t *testing.T) {
 		dir, head := commitRepo(t)
@@ -192,8 +183,8 @@ func TestAutoCommitRefusals(t *testing.T) {
 	})
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitHookRejects(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
@@ -213,8 +204,8 @@ func TestAutoCommitHookRejects(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitNoIdentity(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	ag(t, dir, "config", "--unset", "user.name")
 	ag(t, dir, "config", "--unset", "user.email")
@@ -227,8 +218,8 @@ func TestAutoCommitNoIdentity(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitLinkedWorktree(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	ag(t, dir, "worktree", "add", "-q", "-b", "feat", wt)
@@ -294,8 +285,8 @@ func (r *commitRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byt
 	return out, nil, 0, nil
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestRemoteAutoCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, head := commitRepo(t)
 	req := func(c CommitPlan) ApplyRequest {
@@ -350,8 +341,8 @@ func TestRemoteAutoCommit(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestRemoteAutoCommitRequestValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, head := commitRepo(t)
 	good := CommitPlan{Worktree: dir, Branch: "main", ExpectHead: head}
@@ -416,8 +407,8 @@ func TestRemoteApplyResponseValidation(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "post-commit")
 	write(t, hook, "#!/bin/sh\ngit checkout -q -b other\n")
@@ -432,8 +423,8 @@ func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestCommitFailedOutputTruncatedNote(t *testing.T) {
+	t.Parallel()
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
 	// 输出远超上限

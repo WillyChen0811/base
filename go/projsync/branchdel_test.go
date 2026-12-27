@@ -21,9 +21,8 @@ func refGone(t *testing.T, dir, branch string) bool {
 	return !ex
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchDeletesWithOldValue(t *testing.T) {
-	isolateGitConfig(t)
+	t.Parallel()
 	dir := newRepo(t)
 	c := rev(t, dir, "HEAD")
 	ag(t, dir, "branch", "f")
@@ -38,9 +37,8 @@ func TestDeleteBranchDeletesWithOldValue(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchRefusesStaleOldValue(t *testing.T) {
-	isolateGitConfig(t)
+	t.Parallel()
 	dir := newRepo(t)
 	c0 := rev(t, dir, "HEAD")
 	ag(t, dir, "branch", "f")
@@ -61,9 +59,8 @@ func TestDeleteBranchRefusesStaleOldValue(t *testing.T) {
 }
 
 // 检查通过之后、update-ref 之前被改：update-ref -d 的比较交换挡住，不删。
-// 不加 t.Parallel：改全局测试钩子 applyTestHook；用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
+// 不加 t.Parallel：改全局测试钩子 applyTestHook。
 func TestDeleteBranchCASRaceBeforeWrite(t *testing.T) {
-	isolateGitConfig(t)
 	dir := newRepo(t)
 	c0 := rev(t, dir, "HEAD")
 	ag(t, dir, "branch", "f")
@@ -82,9 +79,8 @@ func TestDeleteBranchCASRaceBeforeWrite(t *testing.T) {
 	}
 }
 
-// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchRefusesCheckedOutAndProtected(t *testing.T) {
-	isolateGitConfig(t)
+	t.Parallel()
 	dir := newRepo(t)
 	c := rev(t, dir, "HEAD")
 	wt := filepath.Join(t.TempDir(), "wt")

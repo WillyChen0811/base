@@ -48,6 +48,7 @@ func TestPFPausedPersistence(t *testing.T) {
 		t.Fatal("did not resume")
 	}
 }
+
 // 不加 t.Parallel：整轮同步受 10 秒超时约束，机器被占满时会误报。
 func TestPFPauseActive(t *testing.T) {
 	f := newPFSchedFix(t, pfscOpt{})

@@ -29,9 +29,14 @@ python client.py media frames <哈希> --at 1234,5678 [--width 960] --out <目�
 python client.py media clean <哈希> | --older-than <天>
 ```
 
-`run` 流程：增量 bundle → sync → snapshot → prepare → run → 每 15 秒 status → fetch → 汇总。
+`run` 流程：增量 bundle → sync → snapshot → prepare → 排队 → run → 每 15 秒 status → fetch → 汇总。
 退出码 = pytest 退出码（0 通过，1 有失败，5 没收集到），3 = 测试机/通道错误。Ctrl-C 只停本地等待，远端继续，之后 `result <run_id>`。
 
+- **排队**：发 `run` 前查 `ping` 的在跑数，Studio 到 2 个、Windows 到 1 个就先等（每 10 秒查一次，每分钟最多提示一行），有空位才开跑；
+  `client.py` 与 testrun 服务都走这一步（`client.start_run`），测试机上装的程序不用改。排队不计入 `--timeout`/运行时限；最多等 30 分钟
+  （`TESTHOST_QUEUE_WAIT` 秒数可改），超时报错、不开跑。排队中中断客户端就是放弃，测试机上只留下没启动的 `runs/<id>`。
+  在跑数只算已开跑、还没结束的；同一台派活机上的进程用本机文件锁（`~/.cache/xxyi-testhost/launch-*.lock`）保证不会同时抢到空位，
+  不同派活机之间只靠在跑数。不保证先到先跑。
 - 第一个 `--repo` 是被测仓库，必须带环境描述：`--env-file` 显式给的优先，缺省找仓库根的 `testhost.json`，再找 `cmdproto/testenv.json`（兼容 xxyi）。描述里 `repos` 列的其他仓库
   （如 base）没写 `--repo` 时按描述的相对路径自动加入，`--commit-of base=main` 可改版本（缺省描述里的 ref）。
 - `--workdir` 是 Mac 上 `runs/<id>/src/` 下的子目录，即被测仓库在 Mac 上的名字；测试文件相对它。

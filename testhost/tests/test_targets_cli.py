@@ -285,7 +285,7 @@ def test_start_run_returns_after_remote_start_and_hook_can_veto(monkeypatch):
     class Remote:
         def __init__(self):
             self.calls = []
-        def call(self, command):
+        def call(self, command, timeout=None):
             self.calls.append(command.split()[0])
             if command == 'ping':
                 return dict(ping(), host='h', ncpu=4, running=0)
@@ -294,11 +294,11 @@ def test_start_run_returns_after_remote_start_and_hook_can_veto(monkeypatch):
                      plugin_file=[], plugin_env=[], n=None, run_id='r1', env_file='e.json', workdir='toy')
     remote = Remote()
     assert client.start_run(remote, args) == 'r1'
-    assert remote.calls == ['ping', 'prepare', 'run']       # 不查 status、不取结果
+    assert remote.calls == ['ping', 'prepare', 'ping', 'run']       # 开跑前再查在跑数；不查 status、不取结果
 
     def veto(rid):
         raise RuntimeError(rid)
     remote = Remote()
     with pytest.raises(RuntimeError, match='r1'):
         client.start_run(remote, args, before_run=veto)
-    assert remote.calls == ['ping', 'prepare']
+    assert remote.calls == ['ping', 'prepare', 'ping']

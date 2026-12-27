@@ -4,6 +4,8 @@
 import argparse
 import ast
 import base64
+import contextlib
+import fcntl
 import hashlib
 import json
 import re
@@ -36,6 +38,11 @@ class THError(Exception):
     def __init__(self, msg, code=None):
         super().__init__(msg)
         self.code = code
+
+
+class QueueTimeout(THError):
+    def __init__(self, msg):
+        super().__init__(msg, "queue_timeout")
 
 
 class Transport:
@@ -407,7 +414,7 @@ def summarize(tr, rid, task=None):
         pass
     passed = tot["tests"] - tot["failures"] - tot["errors"] - tot["skipped"]
     print(f"\n{rid}: {passed} 通过 / {tot['failures'] + tot['errors']} 失败 / {tot['skipped']} 跳过，"
-          f"墙钟 {wall}s（累计用例时间 {secs:.0f}s），pytest 退出码 {code}")
+          f"墙钟 {wall}s（pytest 耗时 {secs:.0f}s），pytest 退出码 {code}")
     for tc in root.iter("testcase"):
         bad = tc.find("failure") if tc.find("failure") is not None else tc.find("error")
         if bad is not None:
@@ -739,9 +746,70 @@ def selected_transport(a):
     return tr
 
 
-def start_run(tr, a, before_run=None):
+# ---------- 排队：测试机上在跑的任务到上限时，新的先等
+QUEUE_LIMIT = {"studio": 2, "windows": 1}
+LAUNCH_TIMEOUT = 180     # 持锁发 run 的时限；Windows 端 run 自己可能等锁 120 秒
+
+
+@contextlib.contextmanager
+def launch_lock(tr, kind):
+    """本机各进程「查在跑数 + 开跑」排成一个个来，否则同时发起的几个会都看到有空位。
+    不阻塞：交出是否拿到了锁。"""
+    local = getattr(tr, "local", None)
+    folder = Path(local) if local else Path.home() / ".cache" / "xxyi-testhost"
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / f"launch-{kind}.lock", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)        # 关文件即释放，进程被杀也一样
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def launch_when_free(tr, rid, command, before_run=None, queue_wait=None):
+    """测试机有空位才发 run。在跑数用 ping 的 running（已开跑、还没结束的，不含在准备或排队的）。
+    queue_wait(说明, 秒) 代替 time.sleep，抛异常即取消排队。"""
+    kind = "windows" if getattr(tr, "windows", False) else "studio"
+    limit = QUEUE_LIMIT[kind]
+    max_wait = float(os.environ.get("TESTHOST_QUEUE_WAIT") or 1800)
+    poll = float(os.environ.get("TESTHOST_QUEUE_POLL") or 10)
+    began, said, bad = time.time(), 0, 0
+    while True:
+        running = None
+        with launch_lock(tr, kind) as locked:          # 拿不到锁当作没空位
+            if locked:
+                try:
+                    running = int(tr.call("ping", timeout=60)["running"])
+                    bad = 0
+                except (THError, subprocess.TimeoutExpired) as e:
+                    bad += 1
+                    if bad > 8:
+                        raise
+                    log(f"查在跑数失败（{bad}）：{e}")
+            if running is not None and running < limit:
+                if before_run:
+                    before_run(rid)
+                try:
+                    tr.call(command, timeout=LAUNCH_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    raise THError(f"发 run 超时，{rid} 可能已开跑：用 status {rid} 查，不要重发") from None
+                return
+        waited = time.time() - began
+        note = (f"排队中：测试机在跑 {'?' if running is None else running} 个，上限 {limit}" if locked
+                else "排队中：本机另一个任务正在开跑")
+        if waited >= max_wait:
+            raise QueueTimeout(f"{note}；等了 {int(waited)} 秒仍没轮到，没有开跑"
+                               "（测试机上其实没有任务时，多半是异常中断的 run 还记着在跑）")
+        if time.time() - said >= 60:
+            said = time.time()
+            log(f"{note}（已等 {int(waited)} 秒，最多 {int(max_wait)} 秒；{rid} 还没开跑，现在中断即放弃）")
+        (queue_wait or (lambda _, seconds: time.sleep(seconds)))(note, min(poll, max(0.1, max_wait - waited)))
+
+
+def start_run(tr, a, before_run=None, queue_wait=None):
     """检查、同步、prepare 并启动，远端确认开跑后返回 run_id（不等结果）。
-    before_run(run_id) 在发 run 之前调用，它抛异常就不启动。"""
+    测试机满了先排队（见 launch_when_free）。before_run(run_id) 在发 run 之前调用，它抛异常就不启动。"""
     if a.task and (a.k or a.m or a.plugin or a.plugin_file or a.n):
         raise THError("--task 不能与 -n -k -m --plugin 并用（任务的参数写在描述里或跟在 -- 后）")
     if not a.task and not a.tests:
@@ -795,9 +863,7 @@ def start_run(tr, a, before_run=None):
         if v:
             rc += [flag, v]
     command = " ".join(shlex.quote(x) for x in rc + (["--"] + a.tests if a.task else a.tests))
-    if before_run:
-        before_run(rid)
-    tr.call(command)
+    launch_when_free(tr, rid, command, before_run, queue_wait)
     return rid
 
 

@@ -270,6 +270,10 @@ def child(run):
     if sys.stdin.buffer.read(1) != b'1':
         return 3
     req = json.loads((run / 'request').read_text())
+    # cancel may land after the supervisor's last look and before this process is released.
+    if (run / 'cancel').exists():
+        (run / 'out/cancelled').touch()
+        return 130
     return subprocess.call(req['cmd'], cwd=req['cwd'], env={**os.environ, **req['env']},
                            stdin=subprocess.DEVNULL)
 

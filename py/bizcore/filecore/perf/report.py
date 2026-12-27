@@ -474,7 +474,7 @@ def conclude(report_dir: str, vu: int, action: str = "",
 
     存档里的真实写法：
 
-        系统100用户并发队伍管理-查询操作平均响应时间为0.292秒；满足测试目标。图1-1 HTML报告图
+        系统100用户并发模块甲-查询操作平均响应时间为0.292秒；满足测试目标。图1-1 HTML报告图
 
     **结论词按套路直接下**（用户定的）：挂到报告里生成的本来就都是通过的，
     不通过的不会走到这一步；真有少数不通过，手工改一句比每次都留空要省事得多。
@@ -495,8 +495,8 @@ def conclude(report_dir: str, vu: int, action: str = "",
     # 两列都没选时仍写成功率，与用户看到的列选择规则一致。
     is_failure = rate_kind == "failure"
     rate = _pct(error_pct if is_failure else 100 - error_pct)
-    # "系统100用户并发进行队伍管理-查询"——**"并发"后面要有"进行"**，
-    # 少一个字就成了"并发队伍管理-查询"，读起来像是在并发一个名词
+    # "系统100用户并发进行模块甲-查询"——**"并发"后面要有"进行"**，
+    # 少一个字就成了"并发模块甲-查询"，读起来像是在并发一个名词
     parts = [f"系统{vu}用户并发进行{action}".rstrip()] if vu else [action]
     if mean:
         parts.append(f"平均响应时间为{mean}")

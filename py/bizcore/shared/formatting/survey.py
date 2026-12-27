@@ -327,7 +327,7 @@ def collect(path: str) -> List[Dict[str, Any]]:
 
 
 def is_standard_report(path: str, doc=None) -> bool:
-    """标准报告(有 Heading1「测试结论」)。CCICST-PB 那套结构完全不同。
+    """标准报告(有 Heading1「测试结论」)。XX-PB 那套结构完全不同。
 
     手里已经有打开的文档就传 `doc`——一份 docx 解析一遍就够了(与
     `DocumentStructurer(path, doc=)` 同款)。

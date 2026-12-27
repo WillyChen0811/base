@@ -189,13 +189,13 @@ def _where_used(rec: dict, value: str) -> List[str]:
 
 
 # 看着像"引用"而不是"凭证"的值：完整 URL、静态资源路径，以及**页面里写死的
-# 接口地址**（`select/view/list`、`personnel/addXmanInfo`、`frame/index?__layout=1`）。
+# 接口地址**（`module/view/list`、`module/addItemInfo`、`frame/index?__layout=1`）。
 #
-# **真实录制打出来的**：首页 HTML 里的 `<script src="/assets/index-Bfi9d_pR.js">`
+# **真实录制打出来的**：首页 HTML 里的 `<script src="/assets/index-AbCd1234.js">`
 # 会被认成关联——因为浏览器随后确实"带着这段路径"去请求了那个 js 文件，
 # 判据("值真的被送回去了")在这里是成立的，只是它是引用不是动态值。
 # 相对写法同理，而且后果更难看：它被替换进的是**请求路径**，导出的脚本里
-# 一排 `/phip-web/${url}`、`/phip-web/${addUrl}`，一眼看不出脚本在打哪个接口。
+# 一排 `/app-web/${url}`、`/app-web/${addUrl}`，一眼看不出脚本在打哪个接口。
 #
 # **不直接丢**：重定向地址、下载链接、RESTful 的资源号确实可能是动态生成的，
 # 所以标出来默认不启用，由人点（与"宁可多报不静默兜底"同一条）。

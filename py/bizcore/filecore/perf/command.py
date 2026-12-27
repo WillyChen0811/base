@@ -18,7 +18,7 @@
 **Mac 与 Linux 生成出来一字不差**（同一个 `bin/jmeter` shell 脚本、同样的 `/`
 路径、同样的 `JVM_ARGS=... jmeter` 写法），所以合成一档 `posix`，不假装有区别。
 真正不同的只有 Windows：`bin\\jmeter.bat`、反斜杠路径、`set X=... &&` 的环境变量
-写法、双引号。选 Windows 时必须给出工作区在那台机器上的根路径（`D:\\gxncs`），
+写法、双引号。选 Windows 时必须给出工作区在那台机器上的根路径（`D:\\perfws`），
 是**整段前缀替换**——Windows 上没有 `/Users` 这个盘。
 
 ## 堆内存不进命令行

@@ -48,6 +48,7 @@ func mustRead(t *testing.T, root, path string) string {
 }
 
 func TestValidRel(t *testing.T) {
+	t.Parallel()
 	valid := []string{"a", "a/b", "a/b/c.jsonl", "x-y.z", "docs/README.md", "a/..b"}
 	for _, p := range valid {
 		if err := validRel(p); err != nil {
@@ -64,6 +65,7 @@ func TestValidRel(t *testing.T) {
 }
 
 func TestLocalFSList(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, root, "a.txt", "A", time.Time{})
 	writeFile(t, root, "a/b/c.jsonl", "C", time.Time{})
@@ -113,6 +115,7 @@ func TestLocalFSList(t *testing.T) {
 }
 
 func TestLocalFSListRootMissing(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "不存在")
 	entries, err := (&LocalFS{Root: root}).List(context.Background())
 	if err != nil {
@@ -124,6 +127,7 @@ func TestLocalFSListRootMissing(t *testing.T) {
 }
 
 func TestLocalFSHash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	content := "hello world"
 	writeFile(t, root, "f.txt", content, time.Time{})
@@ -154,6 +158,7 @@ func TestLocalFSHash(t *testing.T) {
 }
 
 func TestLocalFSRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	content := "0123456789"
 	writeFile(t, root, "f.txt", content, time.Time{})
@@ -194,6 +199,7 @@ func TestLocalFSRead(t *testing.T) {
 }
 
 func TestLocalFSWrite(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	fs := &LocalFS{Root: root}
 	ctx := context.Background()
@@ -258,6 +264,7 @@ func (f *failWriteFS) Write(ctx context.Context, path string, r io.Reader, mtime
 }
 
 func TestSyncDirsOneSideEach(t *testing.T) {
+	t.Parallel()
 	// 只本机有（子目录 a/b/c.jsonl）→ 上传；只远端有 → 下载
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
@@ -295,6 +302,7 @@ func TestSyncDirsOneSideEach(t *testing.T) {
 }
 
 func TestSyncDirsSame(t *testing.T) {
+	t.Parallel()
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
 	t0 := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -314,6 +322,7 @@ func TestSyncDirsSame(t *testing.T) {
 }
 
 func TestSyncDirsLocalPrefixOfRemote(t *testing.T) {
+	t.Parallel()
 	// 本机是远端前缀（会话只追加）→ 用远端覆盖本机，记 Downloaded
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
@@ -348,6 +357,7 @@ func TestSyncDirsLocalPrefixOfRemote(t *testing.T) {
 }
 
 func TestSyncDirsRemotePrefixOfLocal(t *testing.T) {
+	t.Parallel()
 	// 远端是本机前缀 → 用本机覆盖远端，记 Uploaded
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
@@ -374,6 +384,7 @@ func TestSyncDirsRemotePrefixOfLocal(t *testing.T) {
 }
 
 func TestSyncDirsConflictSameSize(t *testing.T) {
+	t.Parallel()
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
 	writeFile(t, localRoot, "s.txt", "aaa", time.Time{})
@@ -405,6 +416,7 @@ func TestSyncDirsConflictSameSize(t *testing.T) {
 }
 
 func TestSyncDirsConflictDifferentSize(t *testing.T) {
+	t.Parallel()
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
 	writeFile(t, localRoot, "s.txt", "abcdef", time.Time{})
@@ -432,6 +444,7 @@ func TestSyncDirsConflictDifferentSize(t *testing.T) {
 }
 
 func TestSyncDirsSecondRunAllSame(t *testing.T) {
+	t.Parallel()
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
 	t0 := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -461,6 +474,7 @@ func TestSyncDirsSecondRunAllSame(t *testing.T) {
 }
 
 func TestSyncDirsWriteError(t *testing.T) {
+	t.Parallel()
 	localRoot := t.TempDir()
 	remoteRoot := t.TempDir()
 	writeFile(t, localRoot, "a.txt", "甲", time.Time{})
@@ -487,6 +501,7 @@ func TestSyncDirsWriteError(t *testing.T) {
 }
 
 func TestSyncDirsEmptyJSON(t *testing.T) {
+	t.Parallel()
 	res, err := SyncDirs(context.Background(), &LocalFS{Root: t.TempDir()}, &LocalFS{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -502,6 +517,7 @@ func TestSyncDirsEmptyJSON(t *testing.T) {
 }
 
 func TestSyncDirsCancelled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := SyncDirs(ctx, &LocalFS{Root: t.TempDir()}, &LocalFS{Root: t.TempDir()})

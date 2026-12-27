@@ -3,6 +3,7 @@ package projsync
 import "testing"
 
 func TestClaudeDirName(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ in, want string }{
 		{"/Users/weiyichen/Documents/codes/ai-browser", "-Users-weiyichen-Documents-codes-ai-browser"},
 		{"/tmp/claude-1000/x_y.z", "-tmp-claude-1000-x-y-z"},

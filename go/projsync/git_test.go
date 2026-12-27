@@ -209,11 +209,13 @@ func testSyncGit(t *testing.T, mergeStrat string) {
 
 // TestSyncGit 完整集成测试。
 func TestSyncGit(t *testing.T) {
+	t.Parallel()
 	testSyncGit(t, "fast-forward")
 }
 
 // TestSyncGitInvalidParam 命名空间名非法 / remoteURL 以 - 开头 → 报错。
 func TestSyncGitInvalidParam(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	exec.Command("git", "init", "-b", "main", dir).Run()
@@ -256,6 +258,7 @@ func TestSyncGitInvalidParam(t *testing.T) {
 
 // TestSyncGitNonExistentRemote 对方地址不存在 → 返回错误，错误信息带 git stderr。
 func TestSyncGitNonExistentRemote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	initRepo(dir, t)
@@ -275,6 +278,7 @@ func TestSyncGitNonExistentRemote(t *testing.T) {
 
 // TestSyncGitPrune 删掉 only-a 再同步 → B 的 mac/only-a 被 prune。
 func TestSyncGitPrune(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	baseDir := t.TempDir()

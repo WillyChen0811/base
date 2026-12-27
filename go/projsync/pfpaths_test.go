@@ -22,6 +22,7 @@ func pfcfgFile(t *testing.T, body string) string {
 }
 
 func TestPFLoadConfiguredPaths(t *testing.T) {
+	t.Parallel()
 	cp, err := PFLoadConfiguredPaths(pfcfgFile(t, pfcfgGood))
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +52,7 @@ func TestPFLoadConfiguredPaths(t *testing.T) {
 }
 
 func TestPFLoadConfiguredPathsReject(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"坏 JSON":      `{`,
 		"版本不认识":       `{"version":2,"units":[]}`,
@@ -77,6 +79,7 @@ func TestPFLoadConfiguredPathsReject(t *testing.T) {
 }
 
 func TestPFLoadConfiguredPathsEmptyUnits(t *testing.T) {
+	t.Parallel()
 	// units 为空数组是合法清单（XXYI 里还没有配置路径），读出来谁都不挡。
 	cp, err := PFLoadConfiguredPaths(pfcfgFile(t, `{"version":1,"units":[]}`))
 	if err != nil {
@@ -89,6 +92,7 @@ func TestPFLoadConfiguredPathsEmptyUnits(t *testing.T) {
 
 // 评审 22-1：清单的 blocked（编号有配置但不能同步）读得出来；缺省为空；形状不合格就坏。
 func TestPFLoadConfiguredPathsBlocked(t *testing.T) {
+	t.Parallel()
 	body := `{"version":1,"units":[` +
 		`{"key":"260403J1301R2","code":"260403J1301","serials":["02"],"rel":"2026/260403J1301-项目己-副本"}],` +
 		`"blocked":[{"code":"260403J1301","reason":"主目录 /别处/260403J1301-正式 不在工作目录下，不能同步"},` +
@@ -130,6 +134,7 @@ func TestPFLoadConfiguredPathsBlocked(t *testing.T) {
 }
 
 func TestPFLoadConfiguredPathsBlockedReject(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"编号不合法":        `{"version":1,"units":[],"blocked":[{"code":"没有编号","reason":"x"}]}`,
 		"编号为空":         `{"version":1,"units":[],"blocked":[{"code":"","reason":"x"}]}`,
@@ -148,6 +153,7 @@ func TestPFLoadConfiguredPathsBlockedReject(t *testing.T) {
 // XXYI 实际导出的样子：顶层多一个 problems（字符串数组）、serials 是库里原样的流水号字符串（"01"/"1"/"02"）、
 // 可带 blocked。以前 serials 是 []int 且顶层不认 problems，真实文件被当成清单坏了，开始同步一律被拒。
 func TestPFLoadConfiguredPathsXXYIExport(t *testing.T) {
+	t.Parallel()
 	body := `{"version":1,"generated_at":"2026-10-27T12:00:00Z","units":[` +
 		`{"key":"260403J1001R2","code":"260403J1001","serials":["02","03"],"rel":"2026/260403J1001-报告二"},` +
 		`{"key":"260403J1003","code":"260403J1003","serials":["01","1"],"rel":"2026/260403J1003-报告"}],` +

@@ -103,6 +103,7 @@ func hasAtt(res RoundResult, kind string) *AttentionItem {
 	return nil
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundMacAheadFastForwardsUbuntu(t *testing.T) {
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
@@ -124,6 +125,7 @@ func TestRoundMacAheadFastForwardsUbuntu(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundUbuntuAheadFastForwardsMac(t *testing.T) {
 	p := newPair(t)
 	c := commitFile(t, p.ubu, "u.txt", "u\n")
@@ -139,6 +141,7 @@ func TestRoundUbuntuAheadFastForwardsMac(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundAutoMergeBothSides(t *testing.T) {
 	p := newPair(t)
 	m := commitFile(t, p.mac, "a.txt", "a\n")
@@ -169,6 +172,7 @@ func TestRoundAutoMergeBothSides(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundConflictLeavesBothUntouched(t *testing.T) {
 	p := newPair(t)
 	m := commitFile(t, p.mac, "README.md", "mac side\n")
@@ -189,6 +193,7 @@ func TestRoundConflictLeavesBothUntouched(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundCommitsFinishedUbuntuThenSyncs(t *testing.T) {
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "x.txt"), []byte("x\n"), 0o644)
@@ -211,6 +216,7 @@ func TestRoundCommitsFinishedUbuntuThenSyncs(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundCommitsFinishedMacLocal(t *testing.T) {
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.mac, "y.txt"), []byte("y\n"), 0o644)
@@ -225,6 +231,7 @@ func TestRoundCommitsFinishedMacLocal(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundUncertainDirtySkipsOnlyThatBranch(t *testing.T) {
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "wip.txt"), []byte("wip\n"), 0o644) // verdict unknown
@@ -254,6 +261,7 @@ func TestRoundUncertainDirtySkipsOnlyThatBranch(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundHookRejectRecordsAndStopsWrites(t *testing.T) {
 	p := newPair(t)
 	hook := filepath.Join(p.ubu, ".git", "hooks", "pre-commit")
@@ -278,6 +286,7 @@ func TestRoundHookRejectRecordsAndStopsWrites(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundRemoteCommFailureStopsFurtherWrites(t *testing.T) {
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
@@ -312,6 +321,7 @@ func TestRoundRemoteCommFailureStopsFurtherWrites(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundRemoteFactsFailureIsUncertain(t *testing.T) {
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")
@@ -324,6 +334,7 @@ func TestRoundRemoteFactsFailureIsUncertain(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundOutOfScopeWritesNothing(t *testing.T) {
 	p := newPair(t)
 	ag(t, p.ubu, "branch", "a=b")
@@ -341,6 +352,7 @@ func TestRoundOutOfScopeWritesNothing(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundForceCommitIgnoresVerdict(t *testing.T) {
 	p := newPair(t)
 	os.WriteFile(filepath.Join(p.ubu, "x.txt"), []byte("x\n"), 0o644)
@@ -355,6 +367,7 @@ func TestRoundForceCommitIgnoresVerdict(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundForceUnknownWorktreeNoted(t *testing.T) {
 	p := newPair(t)
 	env := p.env(&ubuRunner{})
@@ -365,6 +378,7 @@ func TestRoundForceUnknownWorktreeNoted(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundSecondConcurrentRoundIsLocked(t *testing.T) {
 	p := newPair(t)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -400,6 +414,7 @@ func TestRoundSecondConcurrentRoundIsLocked(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundNowInjected(t *testing.T) {
 	p := newPair(t)
 	fixed := time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)
@@ -439,6 +454,7 @@ func branchExists(dir, name string) bool {
 	return exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", "refs/heads/"+name).Run() == nil
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundPreflightCommitTreeBlocksEarlierPlainBranch(t *testing.T) {
 	p := newPair(t)
 	m := commitFile(t, p.mac, "m.txt", "m\n") // main：Mac 领先，本可普通快进
@@ -459,6 +475,7 @@ func TestRoundPreflightCommitTreeBlocksEarlierPlainBranch(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundPreflightLocalOnlyBranchMergeOptions(t *testing.T) {
 	p := newPair(t)
 	commitFile(t, p.mac, "m.txt", "m\n")
@@ -474,6 +491,7 @@ func TestRoundPreflightLocalOnlyBranchMergeOptions(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundSecondPreflightAfterAutoCommitReportsWrites(t *testing.T) {
 	p := newPair(t)
 	// 提交前钩子在提交时塞进一个 gitlink：自动提交前一切在范围内，提交后新提交含子模块
@@ -517,6 +535,7 @@ func failExchangeWhenTmp(p rpair, env RoundEnv) RoundEnv {
 	return env
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundAutoMergeTransferFailureUpdatesNeitherSide(t *testing.T) {
 	p := newPair(t)
 	m := commitFile(t, p.mac, "a.txt", "a\n")
@@ -552,6 +571,7 @@ func (b *beforeApplyRunner) Run(ctx context.Context, cmd string, stdin []byte) (
 	return b.ubuRunner.Run(ctx, cmd, stdin)
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundAutoMergeUbuntuFastForwardFailureKeepsMac(t *testing.T) {
 	p := newPair(t)
 	commitFile(t, p.mac, "a.txt", "a\n")
@@ -576,6 +596,7 @@ func TestRoundAutoMergeUbuntuFastForwardFailureKeepsMac(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundLeftoverTmpMergeBranchIsCleanedAndIgnored(t *testing.T) {
 	p := newPair(t)
 	c := commitFile(t, p.mac, "m.txt", "m\n")

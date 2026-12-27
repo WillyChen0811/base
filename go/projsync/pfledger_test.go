@@ -91,6 +91,7 @@ func pfltPutLedgerV1(t *testing.T, f *pfrdFix) (js string) {
 // ── 读一对 ──────────────────────────────────────────────
 
 func TestPFLedgerStageRead(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	js := pfltPutLedgerV1(t, f)
@@ -124,6 +125,7 @@ func TestPFLedgerStageRead(t *testing.T) {
 }
 
 func TestPFLedgerStageJournalDefers(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	pfltPutLedgerV1(t, f)
@@ -168,6 +170,7 @@ func pfltInstallSetup(t *testing.T, f *pfrdFix, app *PFApplier) pfldInstallReq {
 }
 
 func TestPFLedgerInstallPair(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	req := pfltInstallSetup(t, f, app)
@@ -202,6 +205,7 @@ func TestPFLedgerInstallPair(t *testing.T) {
 }
 
 func TestPFLedgerInstallSnapshotsMissing(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	req := pfltInstallSetup(t, f, app)
@@ -224,6 +228,7 @@ func TestPFLedgerInstallSnapshotsMissing(t *testing.T) {
 }
 
 func TestPFLedgerInstallExpectMismatch(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	req := pfltInstallSetup(t, f, app)
@@ -249,6 +254,7 @@ func TestPFLedgerInstallExpectMismatch(t *testing.T) {
 }
 
 func TestPFLedgerInstallFirstTime(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	// 目标还没有台账：期望两个都不存在
@@ -276,6 +282,7 @@ func TestPFLedgerInstallFirstTime(t *testing.T) {
 // ── 锁 ──────────────────────────────────────────────────
 
 func TestPFLedgerLockWaitsThenProceeds(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
 	pfltPutLedgerV1(t, f)
@@ -298,6 +305,7 @@ func TestPFLedgerLockWaitsThenProceeds(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：改包级变量 pflLockWait。
 func TestPFLedgerLockTimeoutDefers(t *testing.T) {
 	f := newPFRDFix(t)
 	app := pfltApplier(t, f)
@@ -334,6 +342,7 @@ func pfltLedgerCopied(t *testing.T, r *PFRoundResult) {
 }
 
 func TestPFRoundLedgerSync(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "v1\n", pfrtOld)
 	js1 := pfltPutLedgerV1(t, f)
@@ -394,6 +403,7 @@ func TestPFRoundLedgerSync(t *testing.T) {
 
 // 两边台账一样、只有 base 落后：只写 base（base_ledger），不动文件。
 func TestPFRoundLedgerBaseOnly(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "v1\n", pfrtOld)
 	js1 := pfltPutLedgerV1(t, f)

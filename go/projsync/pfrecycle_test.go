@@ -22,6 +22,7 @@ func pfrPlace(t *testing.T, e *pfaEnv, rel, content string) PFRecycleEntry {
 }
 
 func TestPFRecycleLayoutAndIndex(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	r := pfrPlace(t, e, "资料/报告.docx", "内容一")
 	if r.Stored != "2026-10-26/"+e.unit+"/资料/报告.docx" {
@@ -50,6 +51,7 @@ func TestPFRecycleLayoutAndIndex(t *testing.T) {
 }
 
 func TestPFRecycleNameCollisions(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	a := pfrPlace(t, e, "x/r.docx", "A")
 	b := pfrPlace(t, e, "x/r.docx", "B")
@@ -73,6 +75,7 @@ func TestPFRecycleNameCollisions(t *testing.T) {
 }
 
 func TestPFRecycleCaseInsensitiveCollision(t *testing.T) {
+	t.Parallel()
 	// 回收区里已有 Report.docx，再放 report.docx：在不区分大小写的盘上算同名，换名而不是覆盖
 	e := newPFAEnv(t)
 	a := pfrPlace(t, e, "Report.docx", "大写")
@@ -84,6 +87,7 @@ func TestPFRecycleCaseInsensitiveCollision(t *testing.T) {
 }
 
 func TestPFRecycleLongNameKeepsWithin255Bytes(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	name := strings.Repeat("长", 83) + ".docx" // 249+5 = 254 字节
 	if len(name) > 255 {
@@ -99,6 +103,7 @@ func TestPFRecycleLongNameKeepsWithin255Bytes(t *testing.T) {
 }
 
 func TestPFRecyclePathShapeConflict(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	// 先回收一个叫 a 的文件，再回收 a/b（回收区里 a 是文件，建不了目录 a）
 	pfrPlace(t, e, "a", "文件a")
@@ -122,6 +127,7 @@ func TestPFRecyclePathShapeConflict(t *testing.T) {
 }
 
 func TestPFRecycleIndexSkipsPartialLine(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	pfrPlace(t, e, "a.docx", "A")
 	p := filepath.Join(e.recDir, "2026-10-26", "index.jsonl")
@@ -141,6 +147,7 @@ func TestPFRecycleIndexSkipsPartialLine(t *testing.T) {
 }
 
 func TestPFRecycleCleanDays(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	// 今天 2026-10-26；造一批日期目录，每个放一个文件
 	mk := func(day, content string) {
@@ -205,6 +212,7 @@ func TestPFRecycleCleanDays(t *testing.T) {
 }
 
 func TestPFRecycleCleanKeepsFullDays(t *testing.T) {
+	t.Parallel()
 	// 任何一份东西至少留满 N 天：当天 23:59 放进去的，在第 N 天 0 点前不会被清掉
 	e := newPFAEnv(t)
 	e.now = time.Date(2026, 10, 1, 23, 59, 0, 0, time.Local)
@@ -222,6 +230,7 @@ func TestPFRecycleCleanKeepsFullDays(t *testing.T) {
 }
 
 func TestPFRecycleUsage(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	pfrPlace(t, e, "a.docx", "12345")
 	e.now = e.now.AddDate(0, 0, 1)
@@ -239,6 +248,7 @@ func TestPFRecycleUsage(t *testing.T) {
 }
 
 func TestPFRecycleCheckDifferentVolume(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	if err := e.rec.Check(e.root); err != nil {
 		t.Fatalf("同卷不该报错：%v", err)
@@ -272,6 +282,7 @@ func asConfigErr(err error, target **PFApplyConfigError) bool {
 }
 
 func TestPFRecycleNeverDeletedByPrimitives(t *testing.T) {
+	t.Parallel()
 	// 连续做覆盖、删除、冲突、放弃，回收区里已有的东西一份都不少
 	e := newPFAEnv(t)
 	var kept []string

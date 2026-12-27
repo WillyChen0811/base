@@ -282,17 +282,36 @@ func pfumCreateScenario() pfumCrashScenario {
 	}
 }
 
-func TestPFUnitMove_CrashStart(t *testing.T)  { pfumStartScenario().runSingle(t) }
-func TestPFUnitMove_CrashStop(t *testing.T)   { pfumStopScenario().runSingle(t) }
-func TestPFUnitMove_CrashCreate(t *testing.T) { pfumCreateScenario().runSingle(t) }
+func TestPFUnitMove_CrashStart(t *testing.T) {
+	t.Parallel()
+	pfumStartScenario().runSingle(t)
+}
+func TestPFUnitMove_CrashStop(t *testing.T) {
+	t.Parallel()
+	pfumStopScenario().runSingle(t)
+}
+func TestPFUnitMove_CrashCreate(t *testing.T) {
+	t.Parallel()
+	pfumCreateScenario().runSingle(t)
+}
 
-func TestPFUnitMove_CrashDuringRecoverStart(t *testing.T)  { pfumStartScenario().runDouble(t) }
-func TestPFUnitMove_CrashDuringRecoverStop(t *testing.T)   { pfumStopScenario().runDouble(t) }
-func TestPFUnitMove_CrashDuringRecoverCreate(t *testing.T) { pfumCreateScenario().runDouble(t) }
+func TestPFUnitMove_CrashDuringRecoverStart(t *testing.T) {
+	t.Parallel()
+	pfumStartScenario().runDouble(t)
+}
+func TestPFUnitMove_CrashDuringRecoverStop(t *testing.T) {
+	t.Parallel()
+	pfumStopScenario().runDouble(t)
+}
+func TestPFUnitMove_CrashDuringRecoverCreate(t *testing.T) {
+	t.Parallel()
+	pfumCreateScenario().runDouble(t)
+}
 
 // ── 失败回退 ────────────────────────────────────────────
 
 func TestPFUnitMove_StartLinkFailsRollsBack(t *testing.T) {
+	t.Parallel()
 	for _, preexisting := range []bool{false, true} {
 		name := "同步目录和年份层都是新建的"
 		if preexisting {
@@ -349,6 +368,7 @@ func TestPFUnitMove_StartLinkFailsRollsBack(t *testing.T) {
 }
 
 func TestPFUnitMove_StartRenameFails(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		errno syscall.Errno
@@ -397,6 +417,7 @@ func TestPFUnitMove_StartRenameFails(t *testing.T) {
 
 // 建链接失败、想改回去时桌面位置被别人占了：停下报告，项目数据在同步目录，占位的东西一个字节不动。
 func TestPFUnitMove_StartRollbackBlockedHalts(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -450,6 +471,7 @@ func TestPFUnitMove_StartRollbackBlockedHalts(t *testing.T) {
 
 // 建完链接核对不符：停下报告，不删任何东西（项目、那个不对的链接都原样留着）。
 func TestPFUnitMove_StartVerifyMismatchHaltsWithoutDeleting(t *testing.T) {
+	t.Parallel()
 	t.Run("链接被换成指向别处的链接", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		p := e.project(pfumRel)
@@ -530,6 +552,7 @@ func TestPFUnitMove_StartVerifyMismatchHaltsWithoutDeleting(t *testing.T) {
 
 // 登记 units.json 失败：项目已挪好、链接已建好，停下报告，恢复时补登记。
 func TestPFUnitMove_StartRegisterFailsThenRecoverRegisters(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -568,6 +591,7 @@ func TestPFUnitMove_StartRegisterFailsThenRecoverRegisters(t *testing.T) {
 // ── 取消同步的停下与失败 ─────────────────────────────────
 
 func TestPFUnitMove_StopHaltsWhenPIsNotOurLink(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"真实目录", "指向别处的链接", "普通文件"} {
 		t.Run(kind, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -616,6 +640,7 @@ func TestPFUnitMove_StopHaltsWhenPIsNotOurLink(t *testing.T) {
 }
 
 func TestPFUnitMove_StopWhenLinkAlreadyGone(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -629,6 +654,7 @@ func TestPFUnitMove_StopWhenLinkAlreadyGone(t *testing.T) {
 }
 
 func TestPFUnitMove_StopRefusedWhileBusy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		setup func(e *pfumEnv, s string)
@@ -674,6 +700,7 @@ func TestPFUnitMove_StopRefusedWhileBusy(t *testing.T) {
 }
 
 func TestPFUnitMove_StopErrors(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	res, err := e.mover().StopSync(bg, "260403J9999")
@@ -706,6 +733,7 @@ func TestPFUnitMove_StopErrors(t *testing.T) {
 }
 
 func TestPFUnitMove_StopCanceled(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	e.mustStart(t, pfumRel)
@@ -723,6 +751,7 @@ func TestPFUnitMove_StopCanceled(t *testing.T) {
 
 // S→P 改名失败：把链接建回去，项目仍在同步目录里同步。
 func TestPFUnitMove_StopRenameFailsRelinks(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	e.mustStart(t, pfumRel)
@@ -752,6 +781,7 @@ func TestPFUnitMove_StopRenameFailsRelinks(t *testing.T) {
 
 // 改名失败、链接也建不回去：停下报告（项目在同步目录里完好），恢复在条件好了之后补完。
 func TestPFUnitMove_StopRenameAndRelinkFailHalts(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	e.mustStart(t, pfumRel)
@@ -820,6 +850,7 @@ func (e *pfumEnv) unlinkTmps(t *testing.T) []string {
 // 桌面链接在「核对之后、改名之前」被换成别的东西（用户的普通文件、目录、指向别处的链接）：
 // 换上的东西被不覆盖地移到临时位置，核对不是链接，原样放回桌面位置；一个字节不丢，停下报告，同步目录里的项目不动。
 func TestPFUnitMove_StopLinkSwappedBeforeDetach(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"普通文件", "目录", "指向别处的链接"} {
 		t.Run(kind, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -891,6 +922,7 @@ func TestPFUnitMove_StopLinkSwappedBeforeDetach(t *testing.T) {
 // 换上的东西移到临时位置之后，桌面位置又被占了：放不回去，留在临时位置，停下报告；日志和 stopping 都留着，
 // 重启恢复也停下、不动任何东西；人把占位的拿走之后恢复把它放回去。
 func TestPFUnitMove_StopLinkSwappedAndPOccupiedAgain(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -963,6 +995,7 @@ func TestPFUnitMove_StopLinkSwappedAndPOccupiedAgain(t *testing.T) {
 
 // 崩在「桌面链接已改名到临时位置、还没核对」：桌面位置空着，链接在临时位置，项目在同步目录；恢复补删链接、接着挪回桌面。
 func TestPFUnitMove_StopCrashAfterDetachRecovers(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -1004,6 +1037,7 @@ func TestPFUnitMove_StopCrashAfterDetachRecovers(t *testing.T) {
 // 崩在「桌面链接已改名到临时位置」，而移到临时位置的其实是用户在窗口里换上的普通文件：
 // 恢复不能 unlink 它，要原样放回桌面位置并停下报告；桌面位置又被占了就不动、停下。
 func TestPFUnitMove_StopCrashAfterDetachOfSwappedFile(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (e *pfumEnv, p string, want pfumWant) {
 		e = newPFUMEnv(t)
 		p = e.project(pfumRel)
@@ -1066,6 +1100,7 @@ func TestPFUnitMove_StopCrashAfterDetachOfSwappedFile(t *testing.T) {
 
 // 日志里记的临时位置不在 <meta>/moves/ 下、或名字不是这个编号的：不认识，停下，什么都不动。
 func TestPFUnitMove_RecoverStopUnknownUnlinkTmpHalts(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"别处/x.unlink-1", "moves/260403J1001.json", "moves/别的编号.unlink-1"} {
 		t.Run(bad, func(t *testing.T) {
 			e := newPFUMEnv(t)
@@ -1102,6 +1137,7 @@ func TestPFUnitMove_RecoverStopUnknownUnlinkTmpHalts(t *testing.T) {
 
 // 桌面链接所在目录与 meta 不同卷：改名到临时位置做不了，取消同步开始前就拒绝，什么都不动。
 func TestPFUnitMove_StopRefusedWhenMetaOnOtherVolume(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -1135,6 +1171,7 @@ func TestPFUnitMove_StopRefusedWhenMetaOnOtherVolume(t *testing.T) {
 
 // 桌面链接改名到临时位置失败（比如跨卷）：一切照旧，链接还在。
 func TestPFUnitMove_StopDetachRenameFailsRollsBack(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	p := e.project(pfumRel)
 	want := e.want(t, p)
@@ -1161,6 +1198,7 @@ func TestPFUnitMove_StopDetachRenameFailsRollsBack(t *testing.T) {
 // ── 恢复遇到不认识的现场：停下报告，一个字节都不动 ────────────
 
 func TestPFUnitMove_RecoverUnknownScenesHalt(t *testing.T) {
+	t.Parallel()
 	type scene struct {
 		name  string
 		start bool // true：开始同步的日志；false：取消同步的日志
@@ -1235,6 +1273,7 @@ func TestPFUnitMove_RecoverUnknownScenesHalt(t *testing.T) {
 }
 
 func TestPFUnitMove_RecoverStoppingWithoutLog(t *testing.T) {
+	t.Parallel()
 	t.Run("链接完好：退回 syncing", func(t *testing.T) {
 		e := newPFUMEnv(t)
 		e.project(pfumRel)
@@ -1267,6 +1306,7 @@ func TestPFUnitMove_RecoverStoppingWithoutLog(t *testing.T) {
 }
 
 func TestPFUnitMove_RecoverCleansTempAndHandlesBadLog(t *testing.T) {
+	t.Parallel()
 	e := newPFUMEnv(t)
 	e.project(pfumRel)
 	dir := filepath.Join(e.meta, "moves")

@@ -58,6 +58,7 @@ func readDeleteLog(t *testing.T, p rpair, dir string) string {
 }
 
 // 首次运行（没有基线文件）：两边相同的分支记成初始基线；升级前就只有一边有的分支按规则 1 新建，不删。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchBaseFirstRunInitializes(t *testing.T) {
 	p := newPair(t)
 	dir := filepath.Join(t.TempDir(), "base")
@@ -77,6 +78,7 @@ func TestRoundBranchBaseFirstRunInitializes(t *testing.T) {
 }
 
 // 规则 2（两个方向）+ 基线跨轮持久化：第一轮建立基线，用户在两边各删一个分支，第二轮把另一边也删掉。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchDeleteSyncsBothDirections(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -119,6 +121,7 @@ func TestRoundBranchDeleteSyncsBothDirections(t *testing.T) {
 }
 
 // 规则 3：Ubuntu 删了 f，但 Mac 上 f 在基线之后有新提交 → 在 Ubuntu 新建，指向新提交。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchDeletedButNewCommitsRecreated(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -142,6 +145,7 @@ func TestRoundBranchDeletedButNewCommitsRecreated(t *testing.T) {
 }
 
 // 规则 4：要删的那边该分支正被工作区检出 → 不删、不切分支，列需要用户处理的事项。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchDeleteBlockedWhenCheckedOut(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -168,6 +172,7 @@ func TestRoundBranchDeleteBlockedWhenCheckedOut(t *testing.T) {
 }
 
 // 规则 5：main、master 永远不自动删除，只列需要用户处理的事项。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundProtectedBranchNotDeleted(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -194,6 +199,7 @@ func TestRoundProtectedBranchNotDeleted(t *testing.T) {
 }
 
 // 规则 6：两边都没有了 → 清掉基线。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchBaseClearedWhenBothGone(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -213,6 +219,7 @@ func TestRoundBranchBaseClearedWhenBothGone(t *testing.T) {
 }
 
 // 删除时旧值不符（采集之后、删除之前 Mac 上 f 被并发改过）→ 比较交换失败，不删，基线不动。
+// 不加 t.Parallel：改全局测试钩子 applyTestHook；用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchDeleteStaleOldValueStops(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -251,6 +258,7 @@ func TestRoundBranchDeleteStaleOldValueStops(t *testing.T) {
 }
 
 // Ubuntu 一侧删除时通信失败 → 结果不确定，停止后续写，基线不动。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundBranchDeleteRemoteCommFailureUncertain(t *testing.T) {
 	p := newPair(t)
 	dir := t.TempDir()
@@ -272,6 +280,7 @@ func TestRoundBranchDeleteRemoteCommFailureUncertain(t *testing.T) {
 }
 
 // 没配基线目录：等同旧行为，删掉的分支会被建回来。
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 newPair）。
 func TestRoundWithoutBaseDirKeepsCreating(t *testing.T) {
 	p := newPair(t)
 	ag(t, p.mac, "branch", "f")

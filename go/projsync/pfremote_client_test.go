@@ -30,6 +30,7 @@ func pfrtMutate[T any](sub string, f func(*T)) func(string, []byte) []byte {
 }
 
 func TestPFRemoteClientCommFailureIsUncertain(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	f.put("a.txt", "A")
 	ctx := context.Background()
@@ -84,6 +85,7 @@ func TestPFRemoteClientCommFailureIsUncertain(t *testing.T) {
 }
 
 func TestPFRemoteClientApplyResponseChecks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	steps := func(f *pfrtFix) []PFRemoteStep {
 		sha, size := f.stage("内容")
@@ -141,6 +143,7 @@ func TestPFRemoteClientApplyResponseChecks(t *testing.T) {
 }
 
 func TestPFRemoteClientPollResponseChecks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mut := map[string]func(*PFRemotePollResponse){
 		"授予的租约不是我们的": func(r *PFRemotePollResponse) { r.Lease.Holder.ID = "mac-X" },
@@ -168,6 +171,7 @@ func TestPFRemoteClientPollResponseChecks(t *testing.T) {
 }
 
 func TestPFRemoteClientFactsResponseChecks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mut := map[string]func(*PFRemoteFactsResponse){
 		"指纹格式不对":      func(r *PFRemoteFactsResponse) { r.Fingerprint = "xyz" },
@@ -209,6 +213,7 @@ func TestPFRemoteClientFactsResponseChecks(t *testing.T) {
 }
 
 func TestPFRemoteClientLocalChecks(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	local := func(name string, err error) {
@@ -252,6 +257,7 @@ func TestPFRemoteClientLocalChecks(t *testing.T) {
 
 // 对方说「不做」（拒绝）和通信失败要分得清：前者什么都没写，后者结果不确定。
 func TestPFRemoteClientRefusedIsNotUncertain(t *testing.T) {
+	t.Parallel()
 	f := newPFRTFix(t)
 	ctx := context.Background()
 	_, err := f.cl.Apply(ctx, PFRemoteApplyOptions{Unit: PFRemoteUnit{Code: "260403J9999", Rel: "2026/260403J9999-无"}}, []PFRemoteStep{{Op: PFRemoteOpMkdir, Path: "x"}})

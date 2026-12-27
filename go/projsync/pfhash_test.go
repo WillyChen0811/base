@@ -27,6 +27,7 @@ func pfstManyFiles(t *testing.T, root string, n int) {
 
 // 极小预算：几乎全部「不明」，不报错。（1 纳秒的超时是异步触发的，第一个文件可能已经算完，所以只断言其余的都超时。）
 func TestPFHash_TinyBudget(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstManyFiles(t, root, 300)
 	slowOpen := func(p string) (io.ReadCloser, error) {
@@ -55,6 +56,7 @@ func TestPFHash_TinyBudget(t *testing.T) {
 }
 
 // 慢读 + 小预算：一部分算完、一部分「不明」；小文件先算；算完的进缓存、没算完的不进。
+// 不加 t.Parallel：依赖 100ms 哈希预算内能算完一部分，机器被占满时会误报。
 func TestPFHash_PartialBudget(t *testing.T) {
 	root := t.TempDir()
 	pfstManyFiles(t, root, 400)
@@ -119,6 +121,7 @@ func TestPFHash_PartialBudget(t *testing.T) {
 
 // 调用方取消：返回 ctx 错误，没算的标 canceled。
 func TestPFHash_CallerCancel(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstManyFiles(t, root, 20)
 	res, err := PFScan(context.Background(), root, PFScanOptions{})
@@ -158,6 +161,7 @@ func (r *pfstMutatingReader) Read(b []byte) (int, error) {
 func (r *pfstMutatingReader) Close() error { return r.f.Close() }
 
 func TestPFHash_ChangedWhileReading(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "calm.txt", "calm")
 	mover := pfstWrite(t, root, "moving.txt", "moving")
@@ -193,6 +197,7 @@ func TestPFHash_ChangedWhileReading(t *testing.T) {
 
 // 读前后两次 stat 不同（只有 ctime 变，文件内容和 mtime 没动，例如被 chmod）也判不明。
 func TestPFHash_StatDiffersAfterRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "aaa")
 	pfstWrite(t, root, "b.txt", "bbb")
@@ -217,6 +222,7 @@ func TestPFHash_StatDiffersAfterRead(t *testing.T) {
 
 // 读的过程中文件被截短：读到的字节数不等于读前 size → 不明（即便 stat 恰好没变）。
 func TestPFHash_ShortRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "0123456789")
 	open := func(p string) (io.ReadCloser, error) {
@@ -238,6 +244,7 @@ func TestPFHash_ShortRead(t *testing.T) {
 
 // 文件扫描后被改名/删除：不明（vanished），不是删除。
 func TestPFHash_VanishedAfterScan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	p := pfstWrite(t, root, "a.txt", "aaa")
 	res, err := PFScan(context.Background(), root, PFScanOptions{})
@@ -255,6 +262,7 @@ func TestPFHash_VanishedAfterScan(t *testing.T) {
 
 // 文件改了内容但缓存命中条件不满足 → 重算；缓存里最新的是新值。
 func TestPFHash_ModifiedFileRehashed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	p := pfstWrite(t, root, "a.txt", "old")
 	cache := NewPFHashCache()
@@ -284,6 +292,7 @@ func TestPFHash_ModifiedFileRehashed(t *testing.T) {
 
 // 未静止的文件不算哈希、不进缓存。
 func TestPFHash_RecentFileNotCached(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "old.txt", "old")
 	if err := os.WriteFile(root+"/recent.txt", []byte("recent"), 0o644); err != nil { // mtime = 刚刚
@@ -307,6 +316,7 @@ func pfstFileStat() PFStat {
 }
 
 func TestPFCache_LookupConditions(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	sha := pfstSHA("x")
 	c := NewPFHashCache()
@@ -349,6 +359,7 @@ func TestPFCache_LookupConditions(t *testing.T) {
 }
 
 func TestPFCache_PutRules(t *testing.T) {
+	t.Parallel()
 	sha := pfstSHA("x")
 	st := pfstFileStat() // mtime = 1000 秒
 	c := NewPFHashCache()
@@ -391,6 +402,7 @@ func TestPFCache_PutRules(t *testing.T) {
 }
 
 func TestPFCache_Prune(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	c := NewPFHashCache()
 	for _, p := range []string{"keep/a", "keep/b", "drop/c"} {
@@ -406,6 +418,7 @@ func TestPFCache_Prune(t *testing.T) {
 }
 
 func TestPFCache_RoundTrip(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	c := NewPFHashCache()
 	st := pfstFileStat()
@@ -457,6 +470,7 @@ func TestPFCache_RoundTrip(t *testing.T) {
 
 // 坏数据一律报错，不静默当成空缓存。
 func TestPFCache_ParseBad(t *testing.T) {
+	t.Parallel()
 	good := `{"version":1,"entries":{"a.txt":{"size":1,"mtime_ns":2,"ino":3,"sha256":"` + pfstSHA("x") + `"}}}`
 	if _, err := PFParseHashCache([]byte(good)); err != nil {
 		t.Fatalf("基准样本应能解析: %v", err)
@@ -508,6 +522,7 @@ func TestPFCache_ParseBad(t *testing.T) {
 
 // Marshal 出来的东西确实是合法 JSON 且字段名符合约定（别的任务按这个读写文件）。
 func TestPFCache_JSONShape(t *testing.T) {
+	t.Parallel()
 	c := NewPFHashCache()
 	c.Put("x/y.txt", pfstFileStat(), pfstSHA("q"), time.Unix(1_000_000, 0), 10)
 	b, err := c.Marshal()
@@ -534,6 +549,7 @@ func TestPFCache_JSONShape(t *testing.T) {
 
 // 完整往返：扫描哈希 → 序列化 → 反序列化 → 再扫描，100% 命中、不读文件。
 func TestPFCache_PersistAndReuse(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstManyFiles(t, root, 50)
 	cache := NewPFHashCache()

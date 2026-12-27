@@ -126,6 +126,7 @@ func wantRefuse(t *testing.T, err error, dirs ...string) {
 }
 
 func TestCreateBranch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	p := ApplyPlan{RepoDir: dir, Branch: "newb", NewOID: c2, Kind: KindCreateOnOther}
@@ -149,6 +150,7 @@ func TestCreateBranch(t *testing.T) {
 }
 
 func TestCreateBranchRejectedByWorktreeHead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// unborn：orphan 检出一个尚无提交的分支名
 	dir, _, c2 := ffRepo(t)
@@ -173,6 +175,7 @@ func TestCreateBranchRejectedByWorktreeHead(t *testing.T) {
 }
 
 func TestFastForwardUnchecked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "checkout", "-q", "--detach")
@@ -185,6 +188,7 @@ func TestFastForwardUnchecked(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：改全局测试钩子 applyTestHook。
 func TestFastForwardRefusals(t *testing.T) {
 	ctx := context.Background()
 
@@ -348,6 +352,7 @@ func TestFastForwardRefusals(t *testing.T) {
 }
 
 func TestFastForwardCheckedOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	if err := FastForwardBranch(ctx, ffPlan(dir, "main", c1, c2)); err != nil {
@@ -362,6 +367,7 @@ func TestFastForwardCheckedOut(t *testing.T) {
 }
 
 func TestFastForwardLinkedWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "branch", "lw", c1)
@@ -412,6 +418,7 @@ func TestFastForwardLinkedWorktree(t *testing.T) {
 }
 
 func TestAutoMergeCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newRepo(t)
 	base := rev(t, dir, "HEAD")
@@ -452,6 +459,7 @@ func TestAutoMergeCommit(t *testing.T) {
 }
 
 func TestAutoMergeConflict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newRepo(t)
 	base := rev(t, dir, "HEAD")
@@ -473,6 +481,7 @@ func TestAutoMergeConflict(t *testing.T) {
 }
 
 func TestReadFailures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	missing := filepath.Join(t.TempDir(), "nope")
 	if _, _, err := readRef(ctx, missing, nil, "refs/heads/main"); err == nil {
@@ -519,6 +528,7 @@ func TestReadFailures(t *testing.T) {
 }
 
 func TestListWorktreesDetachedAndMismatchedKind(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "checkout", "-q", "--detach")
@@ -532,6 +542,7 @@ func TestListWorktreesDetachedAndMismatchedKind(t *testing.T) {
 	wantRefuse(t, FastForwardBranch(ctx, p))
 }
 
+// 不加 t.Parallel：改全局测试钩子 applyTestHook。
 func TestCheckedOutDuringUpdate(t *testing.T) {
 	ctx := context.Background()
 	t.Run("快进", func(t *testing.T) {
@@ -585,6 +596,7 @@ func ignoreRepo(t *testing.T) string {
 }
 
 func TestFastForwardOverwriteGuards(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("重命名目标是被忽略的本地文件", func(t *testing.T) {
 		dir := ignoreRepo(t)
@@ -651,6 +663,7 @@ func TestFastForwardOverwriteGuards(t *testing.T) {
 }
 
 func TestSymbolicRefRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/main")
@@ -671,6 +684,7 @@ func TestSymbolicRefRefused(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：改全局测试钩子 applyTestHook。
 func TestNoAutostash(t *testing.T) {
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
@@ -690,6 +704,7 @@ func TestNoAutostash(t *testing.T) {
 }
 
 func TestBusyOtherWorktreeBlocksWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "checkout", "-q", "--detach")
@@ -706,6 +721,7 @@ func TestBusyOtherWorktreeBlocksWrites(t *testing.T) {
 }
 
 func TestWorktreePathDecoding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, c1, c2 := ffRepo(t)
 	ag(t, dir, "branch", "lw", c1)
@@ -738,6 +754,7 @@ func withoutScope(t *testing.T) {
 	t.Cleanup(func() { scopeCheckDisabledForTest = false })
 }
 
+// 不加 t.Parallel：改全局开关 scopeCheckDisabledForTest（经 withoutScope）。
 func TestMergeConfigDoesNotChangeSemantics(t *testing.T) {
 	withoutScope(t)
 	ctx := context.Background()
@@ -772,6 +789,7 @@ func TestMergeConfigDoesNotChangeSemantics(t *testing.T) {
 }
 
 func TestGitDirTrailingSpace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 	dir := filepath.Join(base, "repo")
@@ -800,6 +818,7 @@ func TestGitDirTrailingSpace(t *testing.T) {
 }
 
 func TestHooksDisabledOnWrite(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, custom := range []bool{false, true} {
 		name := "默认hooks目录"
@@ -839,6 +858,7 @@ func TestHooksDisabledOnWrite(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：改全局开关 scopeCheckDisabledForTest（经 withoutScope）。
 func TestBranchNamesWithSpecialChars(t *testing.T) {
 	withoutScope(t)
 	ctx := context.Background()
@@ -864,6 +884,7 @@ func TestBranchNamesWithSpecialChars(t *testing.T) {
 }
 
 func TestWriteEnvNumbering(t *testing.T) {
+	t.Parallel()
 	p := ApplyPlan{Env: []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=zz"}}
 	env := p.writeEnv([2]string{"branch.a=b.mergeOptions", ""})
 	joined := strings.Join(env, "\n")
@@ -883,6 +904,7 @@ func TestWriteEnvNumbering(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量；改全局开关 scopeCheckDisabledForTest（经 withoutScope）。
 func TestInheritedConfigParametersCannotOverride(t *testing.T) {
 	withoutScope(t)
 	ctx := context.Background()

@@ -17,6 +17,7 @@ import (
 // ── S13 改名与目录改名：目标边本机改名，不重传 ────────────
 
 func TestPFRoundS13Rename(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 	f.mustDone(f.run())
@@ -66,6 +67,7 @@ func TestPFRoundS13Rename(t *testing.T) {
 // ── S16 写到一半：不传，下一轮再传 ───────────────────────
 
 func TestPFRoundS16WriteInProgress(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("好的.txt", "好的\n", pfrtOld)
 	f.macPut("写一半.docx", "只写了前半", f.ub.now.Add(-2*time.Second)) // 距「现在」不到 10 秒
@@ -115,6 +117,7 @@ func (f *pfrdFix) bigFile(rel string, mb int, mt time.Time, onUbuntu bool) {
 }
 
 func TestPFRoundDeferHotspot(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.net = PFRemoteNetExpensive
 	f.tr.ResetSpeed(PFSpeedDefaultHotspot)
@@ -172,6 +175,7 @@ func TestPFRoundDeferHotspot(t *testing.T) {
 }
 
 func TestPFRoundDeferDownloadAndUserLimit(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.net = PFRemoteNetUnknown
 	f.tr.ResetSpeed(PFSpeedDefaultHotspot)
@@ -198,6 +202,7 @@ func TestPFRoundDeferDownloadAndUserLimit(t *testing.T) {
 }
 
 func TestPFRoundPriorityPathsOnlyWanted(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.net = PFRemoteNetExpensive
 	f.tr.ResetSpeed(PFSpeedDefaultHotspot)
@@ -214,6 +219,7 @@ func TestPFRoundPriorityPathsOnlyWanted(t *testing.T) {
 }
 
 func TestPFRoundOffline(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "A\n", pfrtOld)
 	f.net = PFRemoteNetOffline
@@ -254,6 +260,7 @@ func (r *pfrdRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byte,
 }
 
 func TestPFRoundUncertainUbuntuComm(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"执行前断", "执行后断"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newPFRDFix(t)
@@ -298,6 +305,7 @@ func TestPFRoundUncertainUbuntuComm(t *testing.T) {
 }
 
 func TestPFRoundUncertainOnFactsFailure(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "A\n", pfrtOld)
 	f.ub.run.fail = errors.New("连不上")
@@ -316,6 +324,7 @@ func TestPFRoundUncertainOnFactsFailure(t *testing.T) {
 
 // 写原语「放弃且不确定」（这里用钩子模拟进程在安装中间死掉）：立刻停止后续写入，下一轮正确收尾。
 func TestPFRoundUncertainFromPrimitive(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("x.txt", "x\n", pfrtOld)
 	f.mustDone(f.run())
@@ -364,6 +373,7 @@ func TestPFRoundUncertainFromPrimitive(t *testing.T) {
 // ── G1 / G2 单元级关卡 ─────────────────────────────────
 
 func TestPFRoundG1UnitMissing(t *testing.T) {
+	t.Parallel()
 	for _, side := range []string{"Ubuntu", "Mac"} {
 		t.Run(side+"的单元目录不见了", func(t *testing.T) {
 			f := newPFRDFix(t)
@@ -415,6 +425,7 @@ func TestPFRoundG1UnitMissing(t *testing.T) {
 
 // G2：单元目录被整个换过（ino 变了）→ 本轮按首次规则，绝不推断删除。
 func TestPFRoundG2DirReplaced(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 	f.mustDone(f.run())
@@ -465,6 +476,7 @@ func pfrdCopyFixtureAll(t *testing.T, src, dst string) {
 // ── 删空目录：只剩系统垃圾文件 ─────────────────────────
 
 func TestPFRoundRmdirJunk(t *testing.T) {
+	t.Parallel()
 	t.Run("Ubuntu 侧目录里只剩垃圾", func(t *testing.T) {
 		f := newPFRDFix(t)
 		f.seedMac()
@@ -573,6 +585,7 @@ func TestPFRoundRmdirJunk(t *testing.T) {
 // ── 同一内容的 part，安装串行 ──────────────────────────
 
 func TestPFRoundSameSHASerial(t *testing.T) {
+	t.Parallel()
 	t.Run("上传三份同内容", func(t *testing.T) {
 		f := newPFRDFix(t)
 		for _, n := range []string{"同1.txt", "同2.txt", "同3.txt"} {
@@ -599,6 +612,7 @@ func TestPFRoundSameSHASerial(t *testing.T) {
 // ── base 缺失、损坏 ─────────────────────────────────────
 
 func TestPFRoundBaseMissingOrCorrupt(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"缺失", "损坏"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newPFRDFix(t)
@@ -639,6 +653,7 @@ func TestPFRoundBaseMissingOrCorrupt(t *testing.T) {
 }
 
 func TestPFRoundHashCacheCorrupt(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.seedMac()
 	f.mustDone(f.run())
@@ -660,6 +675,7 @@ func TestPFRoundHashCacheCorrupt(t *testing.T) {
 // ── 台账、暂存区残留、输入检查 ─────────────────────────
 
 func TestPFRoundLedgerSynced(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "A\n", pfrtOld)
 	js := `{"schema_version":1,"versions":[]}`
@@ -683,6 +699,7 @@ func TestPFRoundLedgerSynced(t *testing.T) {
 }
 
 func TestPFRoundStagingLeftoversOnlyReported(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.macPut("a.txt", "A\n", pfrtOld)
 	stg := PFRoundMacStagingDir(f.meta)
@@ -703,6 +720,7 @@ func TestPFRoundStagingLeftoversOnlyReported(t *testing.T) {
 }
 
 func TestPFRoundInputChecks(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	ctx := context.Background()
 	in := f.input()
@@ -734,6 +752,7 @@ func pfrdMust(t *testing.T, err error) {
 
 // Ubuntu 上新建的项目：Mac 这边连单元目录（和年份目录）都还没有，按首次规则建出来并全部取回。
 func TestPFRoundUbuntuNewProject(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.ubPut("报告/甲.docx", "甲\n", pfrtOld)
 	f.ubPut("乙.txt", "乙\n", pfrtOld)
@@ -758,6 +777,7 @@ func TestPFRoundUbuntuNewProject(t *testing.T) {
 }
 
 func TestPFRoundMeteredUploads(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.net = PFRemoteNetExpensive
 	f.tr.ResetSpeed(PFSpeedDefaultHotspot)
@@ -780,6 +800,7 @@ func TestPFRoundMeteredUploads(t *testing.T) {
 }
 
 func TestPFRoundManualUploadUnlimited(t *testing.T) {
+	t.Parallel()
 	f := newPFRDFix(t)
 	f.net = PFRemoteNetGood
 	f.limits.MaxGood = time.Nanosecond

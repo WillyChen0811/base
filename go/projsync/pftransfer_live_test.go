@@ -7,6 +7,7 @@ import (
 )
 
 func TestPFTransferLiveRate(t *testing.T) {
+	t.Parallel()
 	var l pfLiveBytes
 	now := time.Now()
 	l.begin(8192, now)
@@ -24,6 +25,7 @@ func TestPFTransferLiveRate(t *testing.T) {
 }
 
 func TestPFTransferLiveResume(t *testing.T) {
+	t.Parallel()
 	e := newPFTrEnv(t, nil)
 	data := pfTrData(13, 3<<20)
 	src := e.file("src/sample.bin", data)

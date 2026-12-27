@@ -18,6 +18,7 @@ import (
 )
 
 func TestPFLinuxRenameNoReplace(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	a, b, c := filepath.Join(d, "a"), filepath.Join(d, "b"), filepath.Join(d, "c")
 	os.WriteFile(a, []byte("A"), 0o644)
@@ -53,6 +54,7 @@ func TestPFLinuxRenameNoReplace(t *testing.T) {
 }
 
 func TestPFLinuxRenameExchange(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
 	os.WriteFile(a, []byte("A"), 0o644)
@@ -83,6 +85,7 @@ func TestPFLinuxRenameExchange(t *testing.T) {
 }
 
 func TestPFLinuxNoClonefile(t *testing.T) {
+	t.Parallel()
 	if pfCanClone {
 		t.Fatal("linux 上 pfCanClone 应为 false")
 	}
@@ -115,6 +118,7 @@ func TestPFLinuxNoClonefile(t *testing.T) {
 // 区分大小写的文件系统（ext4）上，Report.docx 和 report.docx 是两个不同的文件：
 // 按字节核对，各管各的；新建第三个只差大小写的名字则判超出范围。
 func TestPFLinuxSameNameTwoFiles(t *testing.T) {
+	t.Parallel()
 	e := newPFAEnv(t)
 	if pfaCaseInsensitive(t, e.root) {
 		t.Skip("这个目录所在文件系统不区分大小写")
@@ -159,6 +163,7 @@ func TestPFLinuxSameNameTwoFiles(t *testing.T) {
 // 与文件系统无关的测试逐个当子测试跑（依赖 macOS 行为的几个不在内）。
 
 func TestPFLinuxPrimitives(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		fn   func(*testing.T)

@@ -23,6 +23,7 @@ func wantKind(t *testing.T, a BranchAction, k ActionKind) {
 }
 
 func TestDecideSame(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "main", Mac: "aaa", Ubuntu: "aaa"})
 	wantKind(t, a, KindNothing)
 	if len(a.Sides) != 0 || a.Target != "" {
@@ -31,6 +32,7 @@ func TestDecideSame(t *testing.T) {
 }
 
 func TestDecideOnlyMac(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "x", Mac: "aaa", MacCheckedOut: true, MacDirty: true})
 	wantKind(t, a, KindCreateOnOther)
 	if a.Target != "aaa" || !reflect.DeepEqual(a.Sides, []Side{SideUbuntu}) {
@@ -39,6 +41,7 @@ func TestDecideOnlyMac(t *testing.T) {
 }
 
 func TestDecideOnlyUbuntu(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "x", Ubuntu: "bbb"})
 	wantKind(t, a, KindCreateOnOther)
 	if a.Target != "bbb" || !reflect.DeepEqual(a.Sides, []Side{SideMac}) {
@@ -51,6 +54,7 @@ func macAhead() BranchFacts {
 }
 
 func TestDecideMacAheadUbuntuClean(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, macAhead())
 	wantKind(t, a, KindFastForward)
 	if a.Target != "m2" || !reflect.DeepEqual(a.Sides, []Side{SideUbuntu}) {
@@ -63,6 +67,7 @@ func TestDecideMacAheadUbuntuClean(t *testing.T) {
 }
 
 func TestDecideUbuntuAheadMacBehind(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "main", Mac: "m1", Ubuntu: "u2", MacIsAncestorOfUbuntu: true})
 	wantKind(t, a, KindFastForward)
 	if a.Target != "u2" || !reflect.DeepEqual(a.Sides, []Side{SideMac}) {
@@ -71,6 +76,7 @@ func TestDecideUbuntuAheadMacBehind(t *testing.T) {
 }
 
 func TestDecideWaitDirty(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.UbuntuCheckedOut, b.UbuntuDirty, b.UbuntuQuietMinutes = true, true, 5
 	a := one(t, RepoFacts{}, b)
@@ -84,6 +90,7 @@ func TestDecideWaitDirty(t *testing.T) {
 }
 
 func TestDecideBlockedDirty(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.UbuntuCheckedOut, b.UbuntuDirty, b.UbuntuQuietMinutes = true, true, 25
 	a := one(t, RepoFacts{}, b)
@@ -94,6 +101,7 @@ func TestDecideBlockedDirty(t *testing.T) {
 }
 
 func TestDecideQuietBoundary(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.UbuntuCheckedOut, b.UbuntuDirty = true, true
 	b.UbuntuQuietMinutes = QuietMinutesForAutoCommit
@@ -107,6 +115,7 @@ func TestDecideQuietBoundary(t *testing.T) {
 }
 
 func TestDecideLeadingSideDirtyIgnored(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.MacCheckedOut, b.MacDirty, b.MacQuietMinutes = true, true, 1
 	a := one(t, RepoFacts{}, b)
@@ -117,6 +126,7 @@ func TestDecideLeadingSideDirtyIgnored(t *testing.T) {
 }
 
 func TestDecideDirtyButNotCheckedOutIgnored(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.UbuntuDirty, b.UbuntuQuietMinutes = true, 0 // 未检出，dirty 无意义
 	wantKind(t, one(t, RepoFacts{}, b), KindFastForward)
@@ -127,6 +137,7 @@ func diverged() BranchFacts {
 }
 
 func TestDecideAutoMergeClean(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, diverged())
 	wantKind(t, a, KindAutoMerge)
 	if a.Target != "" || !reflect.DeepEqual(a.Sides, []Side{SideMac, SideUbuntu}) {
@@ -135,6 +146,7 @@ func TestDecideAutoMergeClean(t *testing.T) {
 }
 
 func TestDecideAutoMergeMacDirty(t *testing.T) {
+	t.Parallel()
 	b := diverged()
 	b.MacCheckedOut, b.MacDirty, b.MacQuietMinutes = true, true, 3
 	a := one(t, RepoFacts{}, b)
@@ -150,6 +162,7 @@ func TestDecideAutoMergeMacDirty(t *testing.T) {
 }
 
 func TestDecideAutoMergeBothDirtyMixed(t *testing.T) {
+	t.Parallel()
 	b := diverged()
 	b.MacCheckedOut, b.MacDirty, b.MacQuietMinutes = true, true, 30
 	b.UbuntuCheckedOut, b.UbuntuDirty, b.UbuntuQuietMinutes = true, true, 10
@@ -161,6 +174,7 @@ func TestDecideAutoMergeBothDirtyMixed(t *testing.T) {
 }
 
 func TestDecideConflict(t *testing.T) {
+	t.Parallel()
 	b := BranchFacts{Name: "dev", Mac: "m", Ubuntu: "u", ConflictFiles: []string{"a.go", "b/c.txt"},
 		MacCheckedOut: true, MacDirty: true, MacQuietMinutes: 99}
 	a := one(t, RepoFacts{}, b)
@@ -174,6 +188,7 @@ func TestDecideConflict(t *testing.T) {
 }
 
 func TestDecideRepoBusy(t *testing.T) {
+	t.Parallel()
 	repo := RepoFacts{UbuntuBusy: true, UbuntuBusyReason: "rebase 进行中"}
 	r := DecideBranches(repo, []BranchFacts{macAhead(), {Name: "a", Mac: "1", Ubuntu: "1"}})
 	if len(r) != 2 {
@@ -188,6 +203,7 @@ func TestDecideRepoBusy(t *testing.T) {
 }
 
 func TestDecideSortedDeterministic(t *testing.T) {
+	t.Parallel()
 	in := []BranchFacts{
 		{Name: "zeta", Mac: "1", Ubuntu: "1"},
 		macAhead(), // main
@@ -221,6 +237,7 @@ func oneWT(t *testing.T, repo RepoFacts, w WorktreeFacts) WorktreeAction {
 }
 
 func TestWorktreeDirtyWhileBranchesSame(t *testing.T) {
+	t.Parallel()
 	// 分支两边相同（DecideBranches 返回 Nothing），但 Mac 工作区 dirty 静止 30 分钟
 	wantKind(t, one(t, RepoFacts{}, BranchFacts{Name: "main", Mac: "a", Ubuntu: "a", MacCheckedOut: true, MacDirty: true, MacQuietMinutes: 30}), KindNothing)
 	a := oneWT(t, RepoFacts{}, WorktreeFacts{Side: SideMac, Path: "/w/x", Branch: "main", Dirty: true, QuietMinutes: 30})
@@ -235,6 +252,7 @@ func TestWorktreeDirtyWhileBranchesSame(t *testing.T) {
 }
 
 func TestWorktreeBoundary(t *testing.T) {
+	t.Parallel()
 	w := WorktreeFacts{Side: SideUbuntu, Path: "/p", Branch: "b", Dirty: true, QuietMinutes: 19}
 	a := oneWT(t, RepoFacts{}, w)
 	if a.Kind != KindWaitDirty || !strings.Contains(a.Reason, "1 分钟") {
@@ -247,6 +265,7 @@ func TestWorktreeBoundary(t *testing.T) {
 }
 
 func TestWorktreeCleanAndBusy(t *testing.T) {
+	t.Parallel()
 	if a := oneWT(t, RepoFacts{}, WorktreeFacts{Side: SideMac, Path: "/p", QuietMinutes: 99}); a.Kind != KindNothing {
 		t.Fatalf("%+v", a)
 	}
@@ -257,6 +276,7 @@ func TestWorktreeCleanAndBusy(t *testing.T) {
 }
 
 func TestWorktreeSorted(t *testing.T) {
+	t.Parallel()
 	in := []WorktreeFacts{
 		{Side: SideUbuntu, Path: "/a"},
 		{Side: SideMac, Path: "/z"},
@@ -273,6 +293,7 @@ func TestWorktreeSorted(t *testing.T) {
 }
 
 func TestGateDirtyReasonByKind(t *testing.T) {
+	t.Parallel()
 	b := macAhead()
 	b.UbuntuCheckedOut, b.UbuntuDirty, b.UbuntuQuietMinutes = true, true, 5
 	if a := one(t, RepoFacts{}, b); strings.Contains(a.Reason, "两边暂不更新") {
@@ -281,10 +302,12 @@ func TestGateDirtyReasonByKind(t *testing.T) {
 }
 
 func TestDecideBothEmpty(t *testing.T) {
+	t.Parallel()
 	wantKind(t, one(t, RepoFacts{}, BranchFacts{Name: "x"}), KindNothing)
 }
 
 func TestDecideCreateTargetCheckedOut(t *testing.T) {
+	t.Parallel()
 	for _, dirty := range []bool{false, true} {
 		a := one(t, RepoFacts{}, BranchFacts{Name: "x", Mac: "a", UbuntuCheckedOut: true, UbuntuDirty: dirty, UbuntuQuietMinutes: 99})
 		wantKind(t, a, KindInvalidFacts)
@@ -299,6 +322,7 @@ func TestDecideCreateTargetCheckedOut(t *testing.T) {
 }
 
 func TestDecideContradictoryAncestors(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "x", Mac: "a", Ubuntu: "b", MacIsAncestorOfUbuntu: true, UbuntuIsAncestorOfMac: true, MergeClean: true})
 	wantKind(t, a, KindInvalidFacts)
 	if len(a.Sides) != 0 || a.Target != "" || !strings.Contains(a.Reason, "事实矛盾") {
@@ -307,6 +331,7 @@ func TestDecideContradictoryAncestors(t *testing.T) {
 }
 
 func TestDecideAncestorFlagsIgnored(t *testing.T) {
+	t.Parallel()
 	wantKind(t, one(t, RepoFacts{}, BranchFacts{Name: "x", Mac: "a", Ubuntu: "a", MacIsAncestorOfUbuntu: true, UbuntuIsAncestorOfMac: true}), KindNothing)
 	a := one(t, RepoFacts{}, BranchFacts{Name: "x", Mac: "a", MacIsAncestorOfUbuntu: true, UbuntuIsAncestorOfMac: true})
 	wantKind(t, a, KindCreateOnOther)
@@ -315,6 +340,7 @@ func TestDecideAncestorFlagsIgnored(t *testing.T) {
 }
 
 func TestDecideAutoMergeBothDirtyMatrix(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		mac, ub  int
 		kind     ActionKind
@@ -349,6 +375,7 @@ func TestDecideAutoMergeBothDirtyMatrix(t *testing.T) {
 }
 
 func TestDecideAutoMergeOnlyUbuntuDirty(t *testing.T) {
+	t.Parallel()
 	b := diverged()
 	b.UbuntuCheckedOut, b.UbuntuDirty, b.UbuntuQuietMinutes = true, true, 5
 	a := one(t, RepoFacts{}, b)
@@ -359,12 +386,14 @@ func TestDecideAutoMergeOnlyUbuntuDirty(t *testing.T) {
 }
 
 func TestDecideAutoMergeOneSideCheckedOutClean(t *testing.T) {
+	t.Parallel()
 	b := diverged()
 	b.MacCheckedOut = true
 	wantKind(t, one(t, RepoFacts{}, b), KindAutoMerge)
 }
 
 func TestDecideConflictNoFileList(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "d", Mac: "m", Ubuntu: "u"})
 	wantKind(t, a, KindConflict)
 	if !strings.Contains(a.Reason, "未取得冲突文件列表") {
@@ -373,6 +402,7 @@ func TestDecideConflictNoFileList(t *testing.T) {
 }
 
 func TestDecideBothBusyNoReason(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{MacBusy: true, UbuntuBusy: true}, macAhead())
 	wantKind(t, a, KindSkipRepoBusy)
 	if strings.Count(a.Reason, "原因未知") != 2 {
@@ -381,6 +411,7 @@ func TestDecideBothBusyNoReason(t *testing.T) {
 }
 
 func TestDecideEmptyInputs(t *testing.T) {
+	t.Parallel()
 	if r := DecideBranches(RepoFacts{}, nil); r == nil || len(r) != 0 {
 		t.Fatalf("%#v", r)
 	}
@@ -393,6 +424,7 @@ func TestDecideEmptyInputs(t *testing.T) {
 }
 
 func TestWorktreeSameSideMultipleNoCrosstalk(t *testing.T) {
+	t.Parallel()
 	r := DecideWorktrees(RepoFacts{}, []WorktreeFacts{
 		{Side: SideMac, Path: "/w2", Branch: "b2", Dirty: true, QuietMinutes: 30},
 		{Side: SideMac, Path: "/w1", Branch: "b1", Dirty: true, QuietMinutes: 5},
@@ -410,6 +442,7 @@ func TestWorktreeSameSideMultipleNoCrosstalk(t *testing.T) {
 }
 
 func TestDecideCleanButConflictFilesInvalid(t *testing.T) {
+	t.Parallel()
 	a := one(t, RepoFacts{}, BranchFacts{Name: "d", Mac: "m", Ubuntu: "u", MergeClean: true, ConflictFiles: []string{"a.go"}})
 	wantKind(t, a, KindInvalidFacts)
 	if a.Target != "" || len(a.Sides) != 0 || !strings.Contains(a.Reason, "试合并标为干净却列出冲突文件") {

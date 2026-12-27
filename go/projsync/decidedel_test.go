@@ -7,6 +7,7 @@ import (
 
 // 规则 1–5 的纯判定（两个方向都测）。
 func TestDecideOneSidedRules(t *testing.T) {
+	t.Parallel()
 	const x, y = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
 	cases := []struct {
 		name string
@@ -54,6 +55,7 @@ func TestDecideOneSidedRules(t *testing.T) {
 
 // 两边都有时基线不参与判定；仓库忙时一律跳过（不删）。
 func TestDecideBaseIgnoredWhenBothPresentOrBusy(t *testing.T) {
+	t.Parallel()
 	const x, y = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
 	if a := DecideBranches(RepoFacts{}, []BranchFacts{{Name: "f", Mac: x, Ubuntu: x, Base: y}})[0]; a.Kind != KindNothing {
 		t.Fatalf("%+v", a)

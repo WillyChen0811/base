@@ -21,6 +21,7 @@ func refGone(t *testing.T, dir, branch string) bool {
 	return !ex
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchDeletesWithOldValue(t *testing.T) {
 	isolateGitConfig(t)
 	dir := newRepo(t)
@@ -37,6 +38,7 @@ func TestDeleteBranchDeletesWithOldValue(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchRefusesStaleOldValue(t *testing.T) {
 	isolateGitConfig(t)
 	dir := newRepo(t)
@@ -59,6 +61,7 @@ func TestDeleteBranchRefusesStaleOldValue(t *testing.T) {
 }
 
 // 检查通过之后、update-ref 之前被改：update-ref -d 的比较交换挡住，不删。
+// 不加 t.Parallel：改全局测试钩子 applyTestHook；用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchCASRaceBeforeWrite(t *testing.T) {
 	isolateGitConfig(t)
 	dir := newRepo(t)
@@ -79,6 +82,7 @@ func TestDeleteBranchCASRaceBeforeWrite(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 isolateGitConfig）。
 func TestDeleteBranchRefusesCheckedOutAndProtected(t *testing.T) {
 	isolateGitConfig(t)
 	dir := newRepo(t)
@@ -106,6 +110,7 @@ func TestDeleteBranchRefusesCheckedOutAndProtected(t *testing.T) {
 }
 
 func TestRemoteApplyRequestDeleteValidation(t *testing.T) {
+	t.Parallel()
 	ok := ApplyRequest{Version: RemoteVersion, Repo: "/r", Plan: ApplyPlan{Branch: "f", OldOID: tOID1, Kind: KindDeleteOnOther}}
 	if err := validateApplyRequest(&ok); err != nil {
 		t.Fatal(err)

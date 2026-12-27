@@ -160,6 +160,7 @@ func pfstPaths(res *PFScanResult) []string {
 // ---- 基本扫描 ----
 
 func TestPFScan_Basic(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "hello")
 	pfstWrite(t, root, "d1/b.txt", "world")
@@ -212,6 +213,7 @@ func TestPFScan_Basic(t *testing.T) {
 }
 
 func TestPFScan_RootProblems(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	pfstWrite(t, base, "real/f.txt", "x")
 	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(base, "rootlink")); err != nil {
@@ -245,6 +247,7 @@ func TestPFScan_RootProblems(t *testing.T) {
 // ---- 符号链接、特殊文件：超出范围，不进入 ----
 
 func TestPFScan_SymlinksAndFIFO(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "A")
 	pfstWrite(t, root, "d1/b.txt", "B")
@@ -292,6 +295,7 @@ func TestPFScan_SymlinksAndFIFO(t *testing.T) {
 // ---- 读不了的目录/文件：报出来，不当成「没有」 ----
 
 func TestPFScan_UnreadableDir(t *testing.T) {
+	t.Parallel()
 	pfstSkipIfRoot(t)
 	root := t.TempDir()
 	pfstWrite(t, root, "ok/a.txt", "A")
@@ -327,6 +331,7 @@ func TestPFScan_UnreadableDir(t *testing.T) {
 }
 
 func TestPFScan_UnreadableFile(t *testing.T) {
+	t.Parallel()
 	pfstSkipIfRoot(t)
 	root := t.TempDir()
 	pfstWrite(t, root, "good.txt", "good")
@@ -350,6 +355,7 @@ func TestPFScan_UnreadableFile(t *testing.T) {
 }
 
 func TestPFScan_StatErrors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "deny.txt", "d")
 	pfstWrite(t, root, "gone.txt", "g")
@@ -376,6 +382,7 @@ func TestPFScan_StatErrors(t *testing.T) {
 // ---- 过滤器：排除计数、超出范围、不进入 ----
 
 func TestPFScan_Filter(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "doc.txt", "doc")
 	pfstWrite(t, root, ".DS_Store", "junk")
@@ -432,6 +439,7 @@ func TestPFScan_Filter(t *testing.T) {
 // ---- iCloud：.X.icloud 占位 ----
 
 func TestPFScan_DotIcloudStub(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "docs/other.txt", "other")
 	pfstWrite(t, root, "docs/.report.docx.icloud", "")    // 只剩占位，本地没有 report.docx
@@ -482,6 +490,7 @@ func TestPFScan_DotIcloudStub(t *testing.T) {
 // ---- iCloud：SF_DATALESS（注入 stat 模拟） ----
 
 func TestPFScan_DatalessNeverRead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.bin", "AAAA")
 	pfstWrite(t, root, "b.bin", "BBBB")
@@ -522,6 +531,7 @@ func TestPFScan_DatalessNeverRead(t *testing.T) {
 }
 
 func TestPFScan_DatalessHitsCache(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.bin", "AAAA")
 	pfstWrite(t, root, "b.bin", "BBBB")
@@ -596,6 +606,7 @@ func TestPFScan_DatalessHitsCache(t *testing.T) {
 
 // 扫描时在本地、哈希前被驱逐：重新 stat 发现是占位，不读。
 func TestPFHash_EvictedAfterScan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.bin", "AAAA")
 	res, err := PFScan(context.Background(), root, PFScanOptions{})
@@ -623,6 +634,7 @@ func TestPFHash_EvictedAfterScan(t *testing.T) {
 // ---- 静止判断 ----
 
 func TestPFIsQuiet(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	ns := func(d time.Duration) int64 { return now.Add(-d).UnixNano() }
 	cases := []struct {
@@ -648,6 +660,7 @@ func TestPFIsQuiet(t *testing.T) {
 }
 
 func TestPFScan_NotQuiet(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	p := pfstWrite(t, root, "f.txt", "x")
 	t0 := time.Unix(2_000_000, 0)
@@ -676,6 +689,7 @@ func TestPFScan_NotQuiet(t *testing.T) {
 
 // 正在被写的文件：另起 goroutine 持续写。
 func TestPFScan_FileBeingWritten(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "calm.txt", "calm")
 	live := filepath.Join(root, "live.log")
@@ -717,6 +731,7 @@ func TestPFScan_FileBeingWritten(t *testing.T) {
 
 // 扫描时静止、哈希前被写（goroutine 持续写）：重新 stat 发现变了，不明，不入缓存。
 func TestPFHash_WrittenAfterScan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	big := pfstWrite(t, root, "big.bin", strings.Repeat("0123456789", 100000))
 	res, err := PFScan(context.Background(), root, PFScanOptions{})
@@ -767,6 +782,7 @@ func TestPFHash_WrittenAfterScan(t *testing.T) {
 // ---- 指纹与两次扫描比较 ----
 
 func TestPFScan_FingerprintAndStable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "aaa")
 	pfstWrite(t, root, "d/b.txt", "bbb")
@@ -824,6 +840,7 @@ func TestPFScan_FingerprintAndStable(t *testing.T) {
 
 // 指纹逐字段：size、mtime、ctime、ino 各变一项都要变；dev、flags、mode（文件）不入指纹。
 func TestPFScan_FingerprintFields(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfstWrite(t, root, "a.txt", "aaa")
 	fp := func(mod func(*PFStat)) (string, string) {
@@ -865,6 +882,7 @@ func TestPFScan_FingerprintFields(t *testing.T) {
 // ---- 规模 ----
 
 func TestPFScan_Scale4000(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	const dirs, perDir = 40, 100
 	for d := 0; d < dirs; d++ {

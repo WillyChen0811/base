@@ -52,6 +52,7 @@ func loadPFCodesGolden(t *testing.T) pfCodesGolden {
 }
 
 func TestPFCodesGolden(t *testing.T) {
+	t.Parallel()
 	g := loadPFCodesGolden(t)
 	// 防止金样被截断或字段对不上（全部解析成空也会「全部一致」）
 	hits, multi := 0, 0
@@ -100,6 +101,7 @@ func TestPFCodesGolden(t *testing.T) {
 }
 
 func TestPFNormCodeGolden(t *testing.T) {
+	t.Parallel()
 	g := loadPFCodesGolden(t)
 	if len(g.NormCases) < 10 {
 		t.Fatalf("归一化金样太少: %d", len(g.NormCases))
@@ -112,6 +114,7 @@ func TestPFNormCodeGolden(t *testing.T) {
 }
 
 func TestPFCodeFromNameMisc(t *testing.T) {
+	t.Parallel()
 	// 名字里有不合法的 UTF-8 字节：不崩，不影响两侧「挨着」的判断
 	if c, ok := PFCodeFromName("\xff260403J0812\xfe"); !ok || c != "260403J0812" {
 		t.Errorf("坏字节两侧的编号: %q %v", c, ok)
@@ -162,6 +165,7 @@ func pfSkipRels(ss []PFDiscoverSkip) []string {
 }
 
 func TestPFDiscoverUnitsTree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfMkdirs(t, root,
 		"2026/260403J0812-甲项目/1-客户资料提供",
@@ -214,6 +218,7 @@ func TestPFDiscoverUnitsTree(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsClean(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfMkdirs(t, root, "2026/260403J0812-甲", "2026/260403J0813-乙", "2025/其他")
 	res, err := PFDiscoverUnits(root)
@@ -231,6 +236,7 @@ func TestPFDiscoverUnitsClean(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsDuplicates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfMkdirs(t, root,
 		"2026/260403J0812-甲",
@@ -266,6 +272,7 @@ func TestPFDiscoverUnitsDuplicates(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsOthers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	pfMkdirs(t, root, "2026/260403J0812-260403Q0901合并-260403J0812")
 	res, err := PFDiscoverUnits(root)
@@ -279,6 +286,7 @@ func TestPFDiscoverUnitsOthers(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsSymlinks(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "root")
 	ext := filepath.Join(base, "ext")
@@ -315,6 +323,7 @@ func TestPFDiscoverUnitsSymlinks(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsUnreadable(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root 用户读得了 0 权限的目录")
 	}
@@ -352,6 +361,7 @@ func TestPFDiscoverUnitsUnreadable(t *testing.T) {
 }
 
 func TestPFDiscoverUnitsRootErrors(t *testing.T) {
+	t.Parallel()
 	if _, err := PFDiscoverUnits(""); err == nil {
 		t.Error("空根应报错")
 	}
@@ -389,6 +399,7 @@ func pfFakeReadDir(tree map[string][]fs.DirEntry, errs map[string]error) func(st
 }
 
 func TestPFDiscoverInjected(t *testing.T) {
+	t.Parallel()
 	d := func(n string) fs.DirEntry { return pfFakeEntry{n, fs.ModeDir} }
 	l := func(n string) fs.DirEntry { return pfFakeEntry{n, fs.ModeSymlink} }
 	f := func(n string) fs.DirEntry { return pfFakeEntry{n, 0} }
@@ -498,6 +509,7 @@ func pfUnitsEqual(a, b []PFUnitRecord) bool {
 }
 
 func TestPFUnitsRoundTrip(t *testing.T) {
+	t.Parallel()
 	in := pfSampleUnits()
 	data, err := PFMarshalUnits(in)
 	if err != nil {
@@ -557,6 +569,7 @@ func TestPFUnitsRoundTrip(t *testing.T) {
 }
 
 func TestPFValidateUnitRejects(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mut    func(u *PFUnitRecord)
@@ -640,6 +653,7 @@ func TestPFValidateUnitRejects(t *testing.T) {
 }
 
 func TestPFValidateUnitsRejects(t *testing.T) {
+	t.Parallel()
 	a := pfUnit("260403J0812", "甲项目", PFUnitSyncing)
 	// 同编号两次（rel 不同）
 	b := pfUnit("260403J0812", "别名", PFUnitStopped)
@@ -669,6 +683,7 @@ func TestPFValidateUnitsRejects(t *testing.T) {
 }
 
 func TestPFValidateUnitSameCodeTwoUnits(t *testing.T) {
+	t.Parallel()
 	// 旧记录（units.json 里没 project_code）：照常读、照常合格，ProjectCode 空 = 等于 Code
 	old := pfUnit("260403J1301", "己", PFUnitSyncing)
 	if err := PFValidateUnit(old); err != nil {
@@ -744,6 +759,7 @@ func TestPFValidateUnitSameCodeTwoUnits(t *testing.T) {
 }
 
 func TestPFClassifySameCodeTwoUnits(t *testing.T) {
+	t.Parallel()
 	// 同编号两个登记单元：各自的 rel 对上各自的目录，都是 Syncing；
 	// 同编号第三个没配置的目录进 Unconfigured（只报告），登记了但没发现的进 Missing。
 	main := pfUnit("260403J1301", "己", PFUnitSyncing)
@@ -776,6 +792,7 @@ func TestPFClassifySameCodeTwoUnits(t *testing.T) {
 // 评审 17-3：另配单元（键带 R）没填 project_code 时，按编号归类没配置目录也得用从键推出的编号，
 // 不能拿带 R 的键当编号——否则同编号的没配置目录认不出已登记，被当成 Ubuntu 新项目。
 func TestPFClassifyUnconfiguredWithRKeyWithoutProjectCode(t *testing.T) {
+	t.Parallel()
 	r2 := pfUnit("260403J1301", "己-副本", PFUnitSyncing)
 	r2.Code = "260403J1301R2" // 故意不填 ProjectCode
 	for _, withPC := range []bool{false, true} {
@@ -807,6 +824,7 @@ func TestPFClassifyUnconfiguredWithRKeyWithoutProjectCode(t *testing.T) {
 }
 
 func TestPFParseUnitsRejects(t *testing.T) {
+	t.Parallel()
 	good := `{"code":"260403J0812","rel":"2026/260403J0812-甲","state":"syncing","link_path":"/a/2026/260403J0812-甲","sync_path":"/b/2026/260403J0812-甲","started_at":"2026-10-26T09:30:00Z"}`
 	if us, err := PFParseUnits([]byte("[" + good + "]")); err != nil || len(us) != 1 {
 		t.Fatalf("基准应能解析: %v", err)
@@ -847,6 +865,7 @@ func TestPFParseUnitsRejects(t *testing.T) {
 }
 
 func TestPFFindAndUpsertUnit(t *testing.T) {
+	t.Parallel()
 	us := pfSampleUnits()
 	if u, ok := PFFindUnit(us, "ccicxmst 202605022"); !ok || u.State != PFUnitStopped {
 		t.Errorf("按归一化编号找: %+v %v", u, ok)
@@ -884,6 +903,7 @@ func TestPFFindAndUpsertUnit(t *testing.T) {
 func pfFound(code, rel string) PFFoundUnit { return PFFoundUnit{Code: code, Rel: rel} }
 
 func TestPFClassifyUnits(t *testing.T) {
+	t.Parallel()
 	syncing := pfUnit("260403J0812", "甲", PFUnitSyncing)
 	stopped := pfUnit("260403Q0901", "乙", PFUnitStopped)
 	starting := pfUnit("260403P0101", "丙", PFUnitStarting)
@@ -982,6 +1002,7 @@ func TestPFClassifyUnits(t *testing.T) {
 }
 
 func TestPFClassifyIgnoresDupFlag(t *testing.T) {
+	t.Parallel()
 	// §14.4：配对按 rel 重算，不信 Dup 标——两个 found 的 rel 都不是登记的那条：
 	// 编号已登记 → 都进 Unconfigured（只报告）；登记的 rel 没找到 → Missing。
 	found := PFDiscoverResult{Units: []PFFoundUnit{pfFound("260403J0812", "a/260403J0812-1"), pfFound("260403J0812", "b/260403J0812-2")}}
@@ -997,6 +1018,7 @@ func TestPFClassifyIgnoresDupFlag(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestPFCheckWorkDirForUnit(t *testing.T) {
+	t.Parallel()
 	found := pfFound("260403J0812", "2026/260403J0812-甲项目")
 
 	t.Run("空位", func(t *testing.T) {
@@ -1130,6 +1152,7 @@ func TestPFCheckWorkDirForUnit(t *testing.T) {
 }
 
 func TestPFNotesNotEmpty(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{PFNoteStopped, PFNoteNewOnUbuntu, PFNoteDuplicate, PFNoteStartOnMacFirst, PFNoteSlotOccupied} {
 		if s == "" {
 			t.Fatal("状态说法不能为空")

@@ -12,6 +12,7 @@ import (
 )
 
 func TestPFPausedPersistence(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a": "new"})
 	f.addUnit(pfscB, PFUnitSyncing, map[string]string{"b": "other"})
@@ -47,6 +48,7 @@ func TestPFPausedPersistence(t *testing.T) {
 		t.Fatal("did not resume")
 	}
 }
+// 不加 t.Parallel：整轮同步受 10 秒超时约束，机器被占满时会误报。
 func TestPFPauseActive(t *testing.T) {
 	f := newPFSchedFix(t, pfscOpt{})
 	data := strings.Repeat("x", 14<<20)
@@ -99,6 +101,7 @@ func TestPFPauseActive(t *testing.T) {
 }
 
 func TestPFStopResumeStopSameProcess(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a": "A"})
 	f.round(PFSchedRoundOptions{})

@@ -50,6 +50,7 @@ func basePlan(dir, head string) CommitPlan {
 	return CommitPlan{RepoDir: dir, Worktree: dir, Branch: "main", ExpectHead: head}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitSuccess(t *testing.T) {
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "README.md"), "changed\n")
@@ -82,6 +83,7 @@ func TestAutoCommitSuccess(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitJudgeAndForce(t *testing.T) {
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "a.txt"), "a\n")
@@ -101,6 +103,7 @@ func TestAutoCommitJudgeAndForce(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitNothing(t *testing.T) {
 	dir, head := commitRepo(t)
 	write(t, filepath.Join(dir, "x.log"), "ignored only\n")
@@ -110,6 +113,7 @@ func TestAutoCommitNothing(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitRefusals(t *testing.T) {
 	ctx := context.Background()
 	t.Run("HEAD 不符", func(t *testing.T) {
@@ -188,6 +192,7 @@ func TestAutoCommitRefusals(t *testing.T) {
 	})
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitHookRejects(t *testing.T) {
 	dir, head := commitRepo(t)
 	marker := filepath.Join(t.TempDir(), "hook-ran")
@@ -208,6 +213,7 @@ func TestAutoCommitHookRejects(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitNoIdentity(t *testing.T) {
 	dir, head := commitRepo(t)
 	ag(t, dir, "config", "--unset", "user.name")
@@ -221,6 +227,7 @@ func TestAutoCommitNoIdentity(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitLinkedWorktree(t *testing.T) {
 	dir, head := commitRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
@@ -246,6 +253,7 @@ func TestAutoCommitLinkedWorktree(t *testing.T) {
 }
 
 func TestDefaultCommitMessage(t *testing.T) {
+	t.Parallel()
 	if m := defaultCommitMessage([]string{"a", "b"}); m != "XXYI 自动提交：a、b" {
 		t.Fatal(m)
 	}
@@ -286,6 +294,7 @@ func (r *commitRunner) Run(ctx context.Context, cmd string, stdin []byte) ([]byt
 	return out, nil, 0, nil
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestRemoteAutoCommit(t *testing.T) {
 	ctx := context.Background()
 	dir, head := commitRepo(t)
@@ -341,6 +350,7 @@ func TestRemoteAutoCommit(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestRemoteAutoCommitRequestValidation(t *testing.T) {
 	ctx := context.Background()
 	dir, head := commitRepo(t)
@@ -361,6 +371,7 @@ func TestRemoteAutoCommitRequestValidation(t *testing.T) {
 }
 
 func TestClassifyRefsBySentinel(t *testing.T) {
+	t.Parallel()
 	if classifyApplyErr(fmt.Errorf("随便改的措辞：%w", ErrRefsChanged)) != ErrKindRefs {
 		t.Fatal("哨兵错误应分类为 refs_changed")
 	}
@@ -370,6 +381,7 @@ func TestClassifyRefsBySentinel(t *testing.T) {
 }
 
 func TestRemoteApplyResponseValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oid := strings.Repeat("c", 40)
 	commitReq := ApplyRequest{Repo: "/r", Kind: RequestAutoCommit, Commit: &CommitPlan{Worktree: "/r", Branch: "main", ExpectHead: oid}}
@@ -404,6 +416,7 @@ func TestRemoteApplyResponseValidation(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "post-commit")
@@ -419,6 +432,7 @@ func TestAutoCommitHeadMovedAfterCommit(t *testing.T) {
 	}
 }
 
+// 不加 t.Parallel：用 t.Setenv 改进程环境变量（经 commitRepo）。
 func TestCommitFailedOutputTruncatedNote(t *testing.T) {
 	dir, head := commitRepo(t)
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")

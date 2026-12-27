@@ -67,6 +67,7 @@ func (f *pffsSlowFile) ReadAt(b []byte, off int64) (int, error) {
 }
 
 // 修复 3：预算用完 → 取消那一轮并等它停下才答「未能确认」；之后不再有安装、不再有远程读。
+// 不加 t.Parallel：依赖 1 秒预算内已开始远程读，机器被占满时会误报。
 func TestPFFreshBudgetStopsRound(t *testing.T) {
 	f := newPFSchedFix(t, pfscOpt{})
 	f.tr.Close()
@@ -129,6 +130,7 @@ func TestPFFreshBudgetStopsRound(t *testing.T) {
 
 // 修复 4（取最新侧）：被别的持锁者挡住时老实等；等到锁后重读登记表，
 // 期间项目被取消了就这一轮不跑，答「项目刚开始/取消同步，这一轮跳过」，不装文件。
+// 不加 t.Parallel：靠 150ms 内取最新已读过登记表并卡在单元锁上，机器被占满时会误报。
 func TestPFFreshSkipsAfterRegistryChange(t *testing.T) {
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a.txt": "A"})
@@ -169,6 +171,7 @@ func TestPFFreshSkipsAfterRegistryChange(t *testing.T) {
 }
 
 // 修复 4（本轮跑侧）：runOne 排队等锁，拿到锁后重读登记表发现项目刚被取消 → 这一轮跳过。
+// 不加 t.Parallel：靠 300ms 内本轮已跑到单元锁上，机器被占满时会误报。
 func TestPFSchedRunOneRereadsRegistry(t *testing.T) {
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a.txt": "A"})

@@ -12,6 +12,7 @@ import (
 const tOID1, tOID2 = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
 
 func TestBranchBaseMissingThenPersistAcrossLoads(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "base")
 	now := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	b, notes, err := loadBranchBase(dir, "proj", "/m/.git", "/u/repo", now)
@@ -53,6 +54,7 @@ func TestBranchBaseMissingThenPersistAcrossLoads(t *testing.T) {
 }
 
 func TestBranchBaseCorruptIsQuarantined(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	for name, content := range map[string]string{
 		"坏 JSON":  "{",
@@ -79,6 +81,7 @@ func TestBranchBaseCorruptIsQuarantined(t *testing.T) {
 }
 
 func TestBranchBaseUnreadableIsError(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root 无视权限")
 	}
@@ -94,6 +97,7 @@ func TestBranchBaseUnreadableIsError(t *testing.T) {
 }
 
 func TestBranchBaseNilIsNoop(t *testing.T) {
+	t.Parallel()
 	b, notes, err := loadBranchBase("", "p", "/m", "/u", time.Now())
 	if b != nil || notes != nil || err != nil {
 		t.Fatal("没配置目录应返回 nil")

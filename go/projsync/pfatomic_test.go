@@ -43,6 +43,7 @@ func pfTmpLeft(t *testing.T, dir string) []string {
 }
 
 func TestWriteFileAtomic_Basic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "a", "b", "x.json") // 父目录不存在，要自动建
 	if err := writeFileAtomic(p, []byte("one"), 0); err != nil {
@@ -89,6 +90,7 @@ func TestWriteFileAtomic_Basic(t *testing.T) {
 }
 
 func TestWriteFileAtomic_FailureLeavesOldAndNoTmp(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// 目标是个目录：改名必败。
 	target := filepath.Join(dir, "d")
@@ -111,6 +113,7 @@ func TestWriteFileAtomic_FailureLeavesOldAndNoTmp(t *testing.T) {
 
 // 每一步之间「崩溃」：目标要么是旧内容、要么是新内容，绝不是半截；崩溃不清理临时文件（和真崩溃一致）。
 func TestWriteFileAtomic_CrashEveryStep(t *testing.T) {
+	t.Parallel()
 	rec := &pfCrashHook{at: -1}
 	{
 		p := filepath.Join(t.TempDir(), "x")
@@ -150,6 +153,7 @@ func TestWriteFileAtomic_CrashEveryStep(t *testing.T) {
 }
 
 func TestAppendLineSync(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "sub", "j.journal")
 	if err := appendLineSync(p, []byte(`{"a":1}`), 0); err != nil {
@@ -186,6 +190,7 @@ func TestAppendLineSync(t *testing.T) {
 }
 
 func TestAppendLinesSync_CrashSteps(t *testing.T) {
+	t.Parallel()
 	// 新建文件：步骤含 dir-synced；已存在：不含。
 	rec := &pfCrashHook{at: -1}
 	p := filepath.Join(t.TempDir(), "j")
@@ -223,6 +228,7 @@ func TestAppendLinesSync_CrashSteps(t *testing.T) {
 }
 
 func TestPFSyncDir(t *testing.T) {
+	t.Parallel()
 	if err := pfSyncDir(t.TempDir()); err != nil {
 		t.Fatalf("对普通目录 fsync 应成功: %v", err)
 	}
@@ -232,6 +238,7 @@ func TestPFSyncDir(t *testing.T) {
 }
 
 func TestPFMkdirAllSync(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	deep := filepath.Join(dir, "a", "b", "c")
 	if err := pfMkdirAllSync(deep, 0o700); err != nil {

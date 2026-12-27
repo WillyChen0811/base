@@ -282,6 +282,7 @@ func pfscSameSnapshot(t *testing.T, a, b map[string]string) {
 // ── 全部项目一轮 ────────────────────────────────────────
 
 func TestPFSchedMultiUnit(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{mover: true})
 	// A：已同步（两边各有文件）；D：stopped；E：Missing（登记 syncing，Ubuntu 没有，Mac 有文件）
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"报告/m.txt": "来自Mac"})
@@ -392,6 +393,7 @@ func TestPFSchedMultiUnit(t *testing.T) {
 }
 
 func TestPFSchedLeaseHeldWritesNothing(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"m.txt": "M"})
 	f.ubPut(pfscA, "u.txt", "U", pfrtOld)
@@ -414,6 +416,7 @@ func TestPFSchedLeaseHeldWritesNothing(t *testing.T) {
 }
 
 func TestPFSchedOfflineAndUnreachable(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{net: PFRemoteNetOffline})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"m.txt": "M"})
 	before := pfscSnapshot(t, f.ub.base, f.home)
@@ -434,6 +437,7 @@ func TestPFSchedOfflineAndUnreachable(t *testing.T) {
 }
 
 func TestPFSchedUbuntuRequests(t *testing.T) {
+	t.Parallel()
 	// 热点：普通文件预计 30 秒 > 20 秒暂缓；请求要的文件用 60 秒的上限放行
 	f := newPFSchedFix(t, pfscOpt{bps: 1000, net: PFRemoteNetExpensive})
 	big := strings.Repeat("x", 30000)
@@ -491,6 +495,7 @@ func TestPFSchedUbuntuRequests(t *testing.T) {
 }
 
 func TestPFSchedSkipRules(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a.txt": "A"})
 	f.round(PFSchedRoundOptions{})
@@ -533,6 +538,7 @@ func TestPFSchedSkipRules(t *testing.T) {
 }
 
 func TestPFSchedTouchedDebounce(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a.txt": "A"})
 	f.round(PFSchedRoundOptions{})
@@ -560,6 +566,7 @@ func TestPFSchedTouchedDebounce(t *testing.T) {
 }
 
 func TestPFSchedTouchedCallback(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	got := make(chan []string, 1)
 	f.s.cfg.OnTouchedDue = func(c []string) { got <- c }
@@ -628,6 +635,7 @@ func (f *pfscFix) macRelRoot(rel string) string {
 // TestPFSchedSameCodeUnitsRound：同编号两个登记单元（主目录键 = 编号、另配目录键 = 编号R2）
 // 加一个没配置的同编号目录，跑一轮——两个登记单元各自按 rel 同步，没配置的只报告、不动。
 func TestPFSchedSameCodeUnitsRound(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	const code = pfscA // 260403J1001
 	const relMain = "2026/260403J1001-项目己"
@@ -683,6 +691,7 @@ func TestPFSchedSameCodeUnitsRound(t *testing.T) {
 // TestPFFreshSameCodeAttribution：同编号两个登记单元时，取最新/touched 按 rel 找对单元，
 // 且只碰登记的那个——没配置的同编号目录取不到、报不同步（评审 15-2）。
 func TestPFFreshSameCodeAttribution(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	const code = pfscA
 	const relMain = "2026/260403J1001-项目己"
@@ -737,6 +746,7 @@ func TestPFFreshSameCodeAttribution(t *testing.T) {
 }
 
 func TestPFFreshFetchThroughLink(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"报告/m.txt": "v1", "n.txt": "N1"})
 	f.ubPut(pfscA, "报告/m.txt", "v1", pfrtOld)
@@ -782,6 +792,7 @@ func TestPFFreshFetchThroughLink(t *testing.T) {
 }
 
 func TestPFFreshNewerOverBudget(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{bps: 1000}) // 1000 字节/秒
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"big.bin": "旧"})
 	f.ubPut(pfscA, "big.bin", "旧", pfrtOld)
@@ -840,6 +851,7 @@ func TestPFFreshNewerOverBudget(t *testing.T) {
 }
 
 func TestPFFreshConflict(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"c.txt": "原"})
 	f.ubPut(pfscA, "c.txt", "原", pfrtOld)
@@ -853,6 +865,7 @@ func TestPFFreshConflict(t *testing.T) {
 }
 
 func TestPFFreshBusyUnitTimesOut(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	f.addUnit(pfscA, PFUnitSyncing, map[string]string{"a.txt": "A"})
 	unlock, ok := f.s.lockUnit(context.Background(), pfscA, 0)
@@ -871,6 +884,7 @@ func TestPFFreshBusyUnitTimesOut(t *testing.T) {
 }
 
 func TestPFSchedUnitLockSerial(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{})
 	u1, ok := f.s.lockUnit(context.Background(), pfscA, 0)
 	if !ok {
@@ -893,6 +907,7 @@ func TestPFSchedUnitLockSerial(t *testing.T) {
 }
 
 func TestPFSchedStartupRecover(t *testing.T) {
+	t.Parallel()
 	f := newPFSchedFix(t, pfscOpt{mover: true})
 	res, err := f.s.PFSchedStartup(context.Background())
 	if err != nil || len(res) != 0 {

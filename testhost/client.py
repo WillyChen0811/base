@@ -748,17 +748,23 @@ def selected_transport(a):
 
 # ---------- 排队：测试机上在跑的任务到上限时，新的先等
 QUEUE_LIMIT = {"studio": 2, "windows": 1}
+LAUNCH_TIMEOUT = 180     # 持锁发 run 的时限；Windows 端 run 自己可能等锁 120 秒
 
 
 @contextlib.contextmanager
 def launch_lock(tr, kind):
-    """本机各进程「查在跑数 + 开跑」排成一个个来，否则同时发起的几个会都看到有空位。"""
+    """本机各进程「查在跑数 + 开跑」排成一个个来，否则同时发起的几个会都看到有空位。
+    不阻塞：交出是否拿到了锁。"""
     local = getattr(tr, "local", None)
     folder = Path(local) if local else Path.home() / ".cache" / "xxyi-testhost"
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / f"launch-{kind}.lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)        # 关文件即释放，进程被杀也一样
-        yield
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)        # 关文件即释放，进程被杀也一样
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
 
 
 def launch_when_free(tr, rid, command, before_run=None, queue_wait=None):
@@ -770,23 +776,28 @@ def launch_when_free(tr, rid, command, before_run=None, queue_wait=None):
     poll = float(os.environ.get("TESTHOST_QUEUE_POLL") or 10)
     began, said, bad = time.time(), 0, 0
     while True:
-        with launch_lock(tr, kind):
-            try:
-                running = int(tr.call("ping", timeout=60)["running"])
-                bad = 0
-            except (THError, subprocess.TimeoutExpired) as e:
-                bad += 1
-                if bad > 8:
-                    raise
-                log(f"查在跑数失败（{bad}）：{e}")
-                running = None
+        running = None
+        with launch_lock(tr, kind) as locked:          # 拿不到锁当作没空位
+            if locked:
+                try:
+                    running = int(tr.call("ping", timeout=60)["running"])
+                    bad = 0
+                except (THError, subprocess.TimeoutExpired) as e:
+                    bad += 1
+                    if bad > 8:
+                        raise
+                    log(f"查在跑数失败（{bad}）：{e}")
             if running is not None and running < limit:
                 if before_run:
                     before_run(rid)
-                tr.call(command)
+                try:
+                    tr.call(command, timeout=LAUNCH_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    raise THError(f"发 run 超时，{rid} 可能已开跑：用 status {rid} 查，不要重发") from None
                 return
         waited = time.time() - began
-        note = f"排队中：测试机在跑 {'?' if running is None else running} 个，上限 {limit}"
+        note = (f"排队中：测试机在跑 {'?' if running is None else running} 个，上限 {limit}" if locked
+                else "排队中：本机另一个任务正在开跑")
         if waited >= max_wait:
             raise QueueTimeout(f"{note}；等了 {int(waited)} 秒仍没轮到，没有开跑"
                                "（测试机上其实没有任务时，多半是异常中断的 run 还记着在跑）")

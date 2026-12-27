@@ -1,4 +1,5 @@
 """开跑前排队：假传输，不连测试机。"""
+import subprocess
 import threading
 import time
 
@@ -79,3 +80,35 @@ def test_simultaneous_launches_respect_limit(tmp_path):
     for t in threads:
         t.join(10)
     assert len(peak) == 4 and max(peak) == 2
+
+
+def test_held_lock_waits_cancellably(tmp_path, monkeypatch):
+    class Cancel(Exception):
+        pass
+
+    def cancel(*_):
+        raise Cancel
+    host = Host(tmp_path, 0)
+    with client.launch_lock(host, "studio") as locked:
+        assert locked
+        with pytest.raises(Cancel):
+            client.launch_when_free(host, "r", "run r", queue_wait=cancel)
+        monkeypatch.setenv("TESTHOST_QUEUE_WAIT", "0.05")
+        with pytest.raises(client.QueueTimeout):
+            client.launch_when_free(host, "r", "run r")
+    assert host.calls == []
+    client.launch_when_free(host, "r", "run r")
+    assert host.calls == ["ping", "run"]
+
+
+def test_launch_timeout_is_not_resent(tmp_path):
+    class Slow(Host):
+        def call(self, command, timeout=None):
+            if command == "ping":
+                return super().call(command)
+            self.calls.append("run")
+            raise subprocess.TimeoutExpired("ssh", timeout)
+    host = Slow(tmp_path, 0)
+    with pytest.raises(client.THError, match="r9 可能已开跑"):
+        client.launch_when_free(host, "r9", "run r9")
+    assert host.calls == ["ping", "run"]

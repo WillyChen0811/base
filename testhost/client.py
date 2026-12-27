@@ -723,7 +723,9 @@ def selected_transport(a):
     return tr
 
 
-def cmd_run(tr, a):
+def start_run(tr, a, before_run=None):
+    """检查、同步、prepare 并启动，远端确认开跑后返回 run_id（不等结果）。
+    before_run(run_id) 在发 run 之前调用，它抛异常就不启动。"""
     if a.task and (a.k or a.m or a.plugin or a.plugin_file or a.n):
         raise THError("--task 不能与 -n -k -m --plugin 并用（任务的参数写在描述里或跟在 -- 后）")
     if not a.task and not a.tests:
@@ -776,7 +778,15 @@ def cmd_run(tr, a):
     for flag, v in (("-k", a.k), ("-m", a.m)):
         if v:
             rc += [flag, v]
-    tr.call(" ".join(shlex.quote(x) for x in rc + (["--"] + a.tests if a.task else a.tests)))
+    command = " ".join(shlex.quote(x) for x in rc + (["--"] + a.tests if a.task else a.tests))
+    if before_run:
+        before_run(rid)
+    tr.call(command)
+    return rid
+
+
+def cmd_run(tr, a):
+    rid = start_run(tr, a)
     log(f"已开跑 {rid}（Ctrl-C 不会停远端，之后 python client.py result {rid}；要停远端用 cancel {rid}）")
     st = wait(tr, rid, a.timeout)
     if st["state"] == "cancelled":

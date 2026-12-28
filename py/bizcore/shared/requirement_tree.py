@@ -13,7 +13,7 @@ def canonical_type(requirement_type: Any) -> str:
     """把用户输入/前端传入的类型名收成桶名。
 
     "性能"/"性能效率" 归一成 "性能"，"功能性" 归一成 "功能"——与技术指标
-    并进"功能性"是两回事，这里只管需求类别本身的别名去重。
+    永远并进"功能性"是两回事，这里只管需求类别本身的别名去重。
     """
     value = str(requirement_type or "").strip()
     if value in {"性能", "性能效率"}:

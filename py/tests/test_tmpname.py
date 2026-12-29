@@ -15,7 +15,24 @@ from pybase.tmpname import is_name_rejected, tmp_names, tmp_paths  # noqa: E402
 
 CH = 8
 DATA = bytes(range(200))
-LONG = "长" * 82 + ".docx"       # 82*3+5 = 251 字节：追加 .xferq.part 必超 255，换成 .xfq 不超
+LONG = "长" * 82 + ".docx"
+
+
+class LimitedStorage(LocalStorage):
+    """模拟按 UTF-8 字节限制文件名的目标存储，合法路径仍走真实文件操作。"""
+
+    @staticmethod
+    def _check_name(path):
+        if len(os.path.basename(path).encode("utf-8")) > 255:
+            raise OSError(errno.ENAMETOOLONG, "名字过长", path)
+
+    def stat(self, path):
+        self._check_name(path)
+        return super().stat(path)
+
+    def open_resume(self, path, offset):
+        self._check_name(path)
+        return super().open_resume(path, offset)
 
 
 class Boom(Exception):
@@ -83,6 +100,7 @@ def _stop_at(n):
 
 def test_长名降级_续传找回_转正后无残留(env):
     src, dst, tmp = env
+    dst = LimitedStorage(tmp / "d")
     short = LONG[:-5] + ".xfq"
     state = ResumeState(chunk=CH)
     with pytest.raises(Boom):
@@ -133,11 +151,13 @@ def test_非名字类错误照常抛_不降级(env):
 
 def test_所有候选都被拒_抛出(env):
     src, dst, tmp = env
+    dst = LimitedStorage(tmp / "d")
     name = "长" * 84            # 无扩展名：只有一个候选，且放不下
     (tmp / "s" / name).write_bytes(DATA)
     with pytest.raises(OSError) as ei:
         _copy(src, dst, name, ResumeState(chunk=CH))
     assert is_name_rejected(ei.value)
+    assert ei.value.filename == name + ".xferq.part"
 
 
 def test_最后一块不足整块且已写完_续传直接转正(env):
